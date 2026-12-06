@@ -191,7 +191,7 @@ def get_network_metrics():
     current_bytes_recv_since_last = psutil.net_io_counters().bytes_recv - last_net_bytes_recv
     current_bytes_sent_since_last = psutil.net_io_counters().bytes_sent - last_net_bytes_sent
     
-    # The current time and bytes will be the last time and bytes in the next iteration
+    # The current time and bytes will be the last time and bytes in the next call
     last_net_bytes_recv = psutil.net_io_counters().bytes_recv
     last_net_bytes_sent = psutil.net_io_counters().bytes_sent
     last_net_time = current_time
