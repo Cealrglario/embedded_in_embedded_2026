@@ -22,6 +22,14 @@ static enum smf_state_result performance_metrics_on_state_run(void* o);
 static void computer_details_on_state_entry(void* o);
 static enum smf_state_result computer_details_on_state_run(void* o);
 
+// Initializing advertising page
+static void init_advertising_on_state_entry(void* o);
+static enum smf_state_result init_advertising_on_state_run(void* o);
+
+// Waiting for connection page
+static void waiting_for_connection_on_state_entry(void* o);
+static enum smf_state_result waiting_for_connection_on_state_run(void* o);
+
 // Button press menu transition callback
 void lv_change_menu_cb(lv_event_t* event);
 
@@ -32,7 +40,9 @@ void lv_change_menu_cb(lv_event_t* event);
 enum ui_state_machine_states {
     MAIN_MENU,
     PERFORMANCE_METRICS,
-    COMPUTER_DETAILS
+    COMPUTER_DETAILS,
+    WAITING_FOR_CONNECTION,
+    INIT_ADVERTISING
 };
 
 // Object that Zephyr uses to keep track of current state (this is what is constantly ran inside the super loop)
@@ -48,8 +58,18 @@ typedef struct {
  * Local variables
  */
 
+// For bluetooth connection
+extern const struct bt_data ble_advertising_data[];
+extern const struct bt_data ble_scan_response_data[];
+extern const size_t advertising_data_array_size;
+extern const size_t scan_response_data_array_size;
+extern int err;
+
 // Flag indicating whether or not there is new data for LVGL to re-draw onto the LCD
 extern bool new_data;
+// true = advertising needs to be (re)started. Shared with the BT thread, so ONLY access it through the atomic_* API.
+atomic_t restart_advertising = ATOMIC_INIT(false);
+atomic_t connected = ATOMIC_INIT(false);
 
 // Structs that contain metrics incoming from a GATT client
 extern cpu_gpu_scalar_metrics_t ble_cpu_gpu_scalar_metrics_characteristic_data;
@@ -102,7 +122,9 @@ static computer_details_ui_t computer_details_ui;
 static const struct smf_state ui_states[] = {
     [MAIN_MENU] = SMF_CREATE_STATE(main_menu_on_state_entry, main_menu_on_state_run, NULL, NULL, NULL),
     [PERFORMANCE_METRICS] = SMF_CREATE_STATE(performance_metrics_on_state_entry, performance_metrics_on_state_run, NULL, NULL, NULL),
-    [COMPUTER_DETAILS] = SMF_CREATE_STATE(computer_details_on_state_entry, computer_details_on_state_run, NULL, NULL, NULL)
+    [COMPUTER_DETAILS] = SMF_CREATE_STATE(computer_details_on_state_entry, computer_details_on_state_run, NULL, NULL, NULL),
+    [WAITING_FOR_CONNECTION] = SMF_CREATE_STATE(waiting_for_connection_on_state_entry, waiting_for_connection_on_state_run, NULL, NULL, NULL),
+    [INIT_ADVERTISING] = SMF_CREATE_STATE(init_advertising_on_state_entry, init_advertising_on_state_run, NULL, NULL, NULL)
 };
 
 // Indicates the next state to transition to
@@ -112,9 +134,12 @@ static enum ui_state_machine_states next_state = -1; // -1 indicates no state ch
 static enum ui_state_machine_states perf_metrics_state = PERFORMANCE_METRICS;
 static enum ui_state_machine_states computer_details_state = COMPUTER_DETAILS;
 
+// When we last tried to start advertising. Starts one retry period in the past so the first attempt happens immediately.
+static uint32_t last_advertising_attempt_ms = (uint32_t)-ADVERTISING_RETRY_MS;
+
 void state_machine_init() {
-    // Set initial state to be the main menu
-    smf_set_initial(SMF_CTX(&ui_state_object), &ui_states[MAIN_MENU]);
+    // Set initial state to be the "initializing" screen (this also runs its entry function)
+    smf_set_initial(SMF_CTX(&ui_state_object), &ui_states[INIT_ADVERTISING]);
 }
 
 int state_machine_run() {
@@ -239,22 +264,22 @@ static void performance_metrics_on_state_entry(void* o) {
     // Create labels, add to our static metrics struct so that we can update them with new data (via bluetooth) later.
     // These labels should be children of the container so they are contained within them.
     perf_metrics_ui.label_cpu_clock = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_cpu_clock, "CPU Clock: -- MHz"); 
+    lv_label_set_text(perf_metrics_ui.label_cpu_clock, "CPU Clock: N/A"); 
 
     perf_metrics_ui.label_cpu_power = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_cpu_power, "CPU Power: -- W");
+    lv_label_set_text(perf_metrics_ui.label_cpu_power, "CPU Power: N/A");
 
     perf_metrics_ui.label_cpu_temp = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_cpu_temp, "CPU Temp: --°C");
+    lv_label_set_text(perf_metrics_ui.label_cpu_temp, "CPU Temp: N/A");
     
     perf_metrics_ui.label_gpu_temp = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_gpu_temp, "GPU Temp: --°C");
+    lv_label_set_text(perf_metrics_ui.label_gpu_temp, "GPU Temp: N/A");
 
     perf_metrics_ui.label_net_download = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_net_download, "Net Down: -- Kb/s");
+    lv_label_set_text(perf_metrics_ui.label_net_download, "Net Down: N/A");
 
     perf_metrics_ui.label_net_upload = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_net_upload, "Net Up: -- Kb/s");
+    lv_label_set_text(perf_metrics_ui.label_net_upload, "Net Up: N/A");
 
     /**
      * Bottom container initialization (percentage-based metrics)
@@ -270,7 +295,7 @@ static void performance_metrics_on_state_entry(void* o) {
     lv_obj_align(perf_bottom_container, LV_ALIGN_BOTTOM_MID, 0, 0);
 
     perf_metrics_ui.cpu_usage_title = lv_label_create(perf_bottom_container);
-    lv_label_set_text(perf_metrics_ui.cpu_usage_title, "CPU Usage: --%");
+    lv_label_set_text(perf_metrics_ui.cpu_usage_title, "CPU Usage: N/A");
 
     // Dynamic CPU usage percentage bar (store in static struct for future updates)
     perf_metrics_ui.bar_cpu_usage = lv_bar_create(perf_bottom_container);
@@ -278,7 +303,7 @@ static void performance_metrics_on_state_entry(void* o) {
     lv_bar_set_range(perf_metrics_ui.bar_cpu_usage, 0, 100);
 
     perf_metrics_ui.gpu_usage_title = lv_label_create(perf_bottom_container);
-    lv_label_set_text(perf_metrics_ui.gpu_usage_title, "GPU Usage: --%");
+    lv_label_set_text(perf_metrics_ui.gpu_usage_title, "GPU Usage: N/A");
 
     // Dynamic GPU usage percentage bar (store in static struct for future updates)
     perf_metrics_ui.bar_gpu_usage = lv_bar_create(perf_bottom_container);
@@ -286,7 +311,7 @@ static void performance_metrics_on_state_entry(void* o) {
     lv_bar_set_range(perf_metrics_ui.bar_gpu_usage, 0, 100);
 
     perf_metrics_ui.ram_usage_title = lv_label_create(perf_bottom_container);
-    lv_label_set_text(perf_metrics_ui.ram_usage_title, "RAM Usage: --%");         
+    lv_label_set_text(perf_metrics_ui.ram_usage_title, "RAM Usage: N/A");         
 
     // Dynamic RAM usage percentage bar (store in static struct for future updates)
     perf_metrics_ui.bar_ram_usage = lv_bar_create(perf_bottom_container);
@@ -314,36 +339,88 @@ static enum smf_state_result performance_metrics_on_state_run(void* o) {
         char network_down_text[METRIC_MAX_LENGTH];
         char network_up_text[METRIC_MAX_LENGTH];
 
-        snprintf(cpu_clock_text, sizeof(cpu_clock_text), "CPU Clock: %u MHz", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_clock_mhz);
-        snprintf(cpu_power_text, sizeof(cpu_power_text), "CPU Power: %u W", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_power_watts);
-        snprintf(cpu_temp_text, sizeof(cpu_temp_text), "CPU Temp: %u°C", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_temp_celsius);
-        snprintf(gpu_temp_text, sizeof(gpu_temp_text), "GPU Temp: %u°C", ble_cpu_gpu_scalar_metrics_characteristic_data.gpu_temp_celsius);
-        snprintf(network_down_text, sizeof(network_down_text), "Net Down: %u Kb/s", ble_network_scalar_metrics_characteristic_data.network_down_bits);
-        snprintf(network_up_text, sizeof(network_up_text), "Net Up: %u Kb/s", ble_network_scalar_metrics_characteristic_data.network_up_bits);
+        if(ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_clock_mhz != BLE_UNAVAILABLE_MARKER) {
+            snprintf(cpu_clock_text, sizeof(cpu_clock_text), "CPU Clock: %u MHz", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_clock_mhz);
+            lv_label_set_text(perf_metrics_ui.label_cpu_clock, cpu_clock_text); 
+        }
+        else {
+            lv_label_set_text(perf_metrics_ui.label_cpu_clock, "CPU Clock: N/A");
+        }
 
-        lv_label_set_text(perf_metrics_ui.label_cpu_clock, cpu_clock_text); 
-        lv_label_set_text(perf_metrics_ui.label_cpu_power, cpu_power_text);
-        lv_label_set_text(perf_metrics_ui.label_cpu_temp, cpu_temp_text);
-        lv_label_set_text(perf_metrics_ui.label_gpu_temp, gpu_temp_text);
-        lv_label_set_text(perf_metrics_ui.label_net_download, network_down_text);
-        lv_label_set_text(perf_metrics_ui.label_net_upload, network_up_text);
+        if(ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_power_watts != BLE_UNAVAILABLE_MARKER) {
+            snprintf(cpu_power_text, sizeof(cpu_power_text), "CPU Power: %u W", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_power_watts);
+            lv_label_set_text(perf_metrics_ui.label_cpu_power, cpu_power_text);
+        }
+        else {
+            lv_label_set_text(perf_metrics_ui.label_cpu_power, "CPU Power: N/A");
+        }
+
+        if(ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_temp_celsius != BLE_UNAVAILABLE_MARKER) {
+            snprintf(cpu_temp_text, sizeof(cpu_temp_text), "CPU Temp: %u°C", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_temp_celsius);
+            lv_label_set_text(perf_metrics_ui.label_cpu_temp, cpu_temp_text);
+        }
+        else {
+            lv_label_set_text(perf_metrics_ui.label_cpu_temp, "CPU Temp: N/A");
+        }
+
+        if(ble_cpu_gpu_scalar_metrics_characteristic_data.gpu_temp_celsius != BLE_UNAVAILABLE_MARKER) {
+            snprintf(gpu_temp_text, sizeof(gpu_temp_text), "GPU Temp: %u°C", ble_cpu_gpu_scalar_metrics_characteristic_data.gpu_temp_celsius);
+            lv_label_set_text(perf_metrics_ui.label_gpu_temp, gpu_temp_text);
+        }
+        else {
+            lv_label_set_text(perf_metrics_ui.label_gpu_temp, "GPU Temp: N/A");
+        }
+
+        if(ble_network_scalar_metrics_characteristic_data.network_down_bits != BLE_UNAVAILABLE_MARKER) {
+            snprintf(network_down_text, sizeof(network_down_text), "Net Down: %u Kb/s", ble_network_scalar_metrics_characteristic_data.network_down_bits);
+            lv_label_set_text(perf_metrics_ui.label_net_download, network_down_text);
+        }
+        else {
+            lv_label_set_text(perf_metrics_ui.label_net_download, "Net Down: N/A");
+        }
+
+        if(ble_network_scalar_metrics_characteristic_data.network_up_bits != BLE_UNAVAILABLE_MARKER) {
+            snprintf(network_up_text, sizeof(network_up_text), "Net Up: %u Kb/s", ble_network_scalar_metrics_characteristic_data.network_up_bits);
+            lv_label_set_text(perf_metrics_ui.label_net_upload, network_up_text);
+        }
+        else {
+            lv_label_set_text(perf_metrics_ui.label_net_upload, "Net Up: N/A");
+        }
 
         // Process percentage metrics
         char cpu_usage_text[METRIC_MAX_LENGTH];
         char gpu_usage_text[METRIC_MAX_LENGTH];
         char ram_usage_text[METRIC_MAX_LENGTH];
 
-        snprintf(cpu_usage_text, sizeof(cpu_usage_text), "CPU Usage: %u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent);
-        snprintf(gpu_usage_text, sizeof(gpu_usage_text), "GPU Usage: %u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent);
-        snprintf(ram_usage_text, sizeof(ram_usage_text), "RAM Usage: %u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent);
+        if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent != BLE_UNAVAILABLE_MARKER) {
+            snprintf(cpu_usage_text, sizeof(cpu_usage_text), "CPU Usage: %u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent);
+            lv_label_set_text(perf_metrics_ui.cpu_usage_title, cpu_usage_text);
+            lv_bar_set_value(perf_metrics_ui.bar_cpu_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent, LV_ANIM_ON);
+        }
+        else {
+            lv_label_set_text(perf_metrics_ui.cpu_usage_title, "CPU Usage: N/A");
+            lv_bar_set_value(perf_metrics_ui.bar_cpu_usage, 0, LV_ANIM_ON);
+        }
 
-        lv_label_set_text(perf_metrics_ui.cpu_usage_title, cpu_usage_text);
-        lv_label_set_text(perf_metrics_ui.gpu_usage_title, gpu_usage_text);
-        lv_label_set_text(perf_metrics_ui.ram_usage_title, ram_usage_text);
+        if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent != BLE_UNAVAILABLE_MARKER) {
+            snprintf(gpu_usage_text, sizeof(gpu_usage_text), "GPU Usage: %u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent);
+            lv_label_set_text(perf_metrics_ui.gpu_usage_title, gpu_usage_text);
+            lv_bar_set_value(perf_metrics_ui.bar_gpu_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent, LV_ANIM_ON);
+        }
+        else {
+            lv_label_set_text(perf_metrics_ui.gpu_usage_title, "GPU Usage: N/A");
+            lv_bar_set_value(perf_metrics_ui.bar_gpu_usage, 0, LV_ANIM_ON);
+        }
 
-        lv_bar_set_value(perf_metrics_ui.bar_cpu_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent, LV_ANIM_ON);
-        lv_bar_set_value(perf_metrics_ui.bar_gpu_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent, LV_ANIM_ON);
-        lv_bar_set_value(perf_metrics_ui.bar_ram_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent, LV_ANIM_ON);
+        if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent != BLE_UNAVAILABLE_MARKER) {
+            snprintf(ram_usage_text, sizeof(ram_usage_text), "RAM Usage: %u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent);
+            lv_label_set_text(perf_metrics_ui.ram_usage_title, ram_usage_text);
+            lv_bar_set_value(perf_metrics_ui.bar_ram_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent, LV_ANIM_ON);
+        }
+        else {
+            lv_label_set_text(perf_metrics_ui.ram_usage_title, "RAM Usage: N/A");
+            lv_bar_set_value(perf_metrics_ui.bar_ram_usage, 0, LV_ANIM_ON);
+        }
     }
 
     return SMF_EVENT_HANDLED;
@@ -378,13 +455,31 @@ static void computer_details_on_state_entry(void* o) {
     lv_obj_set_style_pad_all(details_container, 20, 0);
 
     computer_details_ui.label_system_details = lv_label_create(details_container);
-    lv_label_set_text(computer_details_ui.label_system_details, "System: --");
+    lv_label_set_text(computer_details_ui.label_system_details, "System: N/A");
 
     computer_details_ui.label_cpu_details = lv_label_create(details_container);
-    lv_label_set_text(computer_details_ui.label_cpu_details, "CPU: --");
+    lv_label_set_text(computer_details_ui.label_cpu_details, "CPU: N/A");
 
     computer_details_ui.label_gpu_details = lv_label_create(details_container);
-    lv_label_set_text(computer_details_ui.label_gpu_details, "GPU: --");
+    lv_label_set_text(computer_details_ui.label_gpu_details, "GPU: N/A");
+
+    if (*ble_system_details) {
+        char system_details_text[METRIC_MAX_LENGTH];
+        snprintf(system_details_text, sizeof(system_details_text), "System: %s", ble_system_details);
+        lv_label_set_text(computer_details_ui.label_system_details, system_details_text);
+    }
+
+    if (*ble_cpu_details) {
+        char cpu_details_text[METRIC_MAX_LENGTH];
+        snprintf(cpu_details_text, sizeof(cpu_details_text), "CPU: %s", ble_cpu_details);
+        lv_label_set_text(computer_details_ui.label_cpu_details, cpu_details_text);
+    }
+
+    if (*ble_gpu_details) {
+        char gpu_details_text[METRIC_MAX_LENGTH];
+        snprintf(gpu_details_text, sizeof(gpu_details_text), "GPU: %s", ble_gpu_details);
+        lv_label_set_text(computer_details_ui.label_gpu_details, gpu_details_text);
+    }
 }
 
 static enum smf_state_result computer_details_on_state_run(void* o) {
@@ -401,13 +496,101 @@ static enum smf_state_result computer_details_on_state_run(void* o) {
         char cpu_details_text[METRIC_MAX_LENGTH];
         char gpu_details_text[METRIC_MAX_LENGTH];
 
-        snprintf(system_details_text, sizeof(system_details_text), "System: %s", ble_system_details);
-        snprintf(cpu_details_text, sizeof(cpu_details_text), "CPU: %s", ble_cpu_details);
-        snprintf(gpu_details_text, sizeof(gpu_details_text), "GPU: %s", ble_gpu_details);
+        if (*ble_system_details) {
+            snprintf(system_details_text, sizeof(system_details_text), "System: %s", ble_system_details);
+            lv_label_set_text(computer_details_ui.label_system_details, system_details_text);
+        }
+        else {
+            lv_label_set_text(computer_details_ui.label_system_details, "System: N/A");
+        }
 
-        lv_label_set_text(computer_details_ui.label_system_details, system_details_text);
-        lv_label_set_text(computer_details_ui.label_cpu_details, cpu_details_text);
-        lv_label_set_text(computer_details_ui.label_gpu_details, gpu_details_text);
+        if (*ble_cpu_details) {
+            snprintf(cpu_details_text, sizeof(cpu_details_text), "CPU: %s", ble_cpu_details);
+            lv_label_set_text(computer_details_ui.label_cpu_details, cpu_details_text);
+        }
+        else {
+            lv_label_set_text(computer_details_ui.label_cpu_details, "CPU: N/A");
+        }
+
+        if (*ble_gpu_details) {
+            snprintf(gpu_details_text, sizeof(gpu_details_text), "GPU: %s", ble_gpu_details);
+            lv_label_set_text(computer_details_ui.label_gpu_details, gpu_details_text);
+        }
+        else {
+            lv_label_set_text(computer_details_ui.label_gpu_details, "GPU: N/A");
+        }
+    }
+
+    return SMF_EVENT_HANDLED;
+}
+
+/**
+ * Initializing advertising states
+ */
+static void init_advertising_on_state_entry(void* o) {
+    // We're now handling the restart request. Clearing it stops main from re-initializing the state
+    // machine, so retries happen in this state's run function without rebuilding the screen.
+    atomic_set(&restart_advertising, false);
+
+    // Clear any existing screen contents to display the initializing message
+    lv_obj_clean(screen);
+
+    lv_obj_t* init_label = lv_label_create(screen);
+    lv_label_set_text(init_label, "Initializing...");
+    lv_obj_center(init_label);
+}
+
+static enum smf_state_result init_advertising_on_state_run(void* o) {
+    lv_timer_handler();
+
+    // After a failed attempt, wait before trying again
+    uint32_t now_ms = k_uptime_get_32();
+    if (now_ms - last_advertising_attempt_ms < ADVERTISING_RETRY_MS) {
+        return SMF_EVENT_HANDLED;
+    }
+    last_advertising_attempt_ms = now_ms;
+
+    // Start BLE advertising
+    err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, ble_advertising_data, advertising_data_array_size,
+                          ble_scan_response_data, scan_response_data_array_size);
+    if (err) {
+        printk("Advertising failed to start (err %d)\n", err);
+        return SMF_EVENT_HANDLED; // Stay on this screen and try again later
+    }
+
+    smf_set_state(SMF_CTX(&ui_state_object), &ui_states[WAITING_FOR_CONNECTION]);
+
+    return SMF_EVENT_HANDLED;
+}
+
+/**
+ * Waiting for connection states
+ */
+static void waiting_for_connection_on_state_entry(void* o) {
+    // Clear any existing screen contents to display the waiting message
+    lv_obj_clean(screen);
+
+    // Full-screen container that stacks the spinner and message top-to-bottom
+    lv_obj_t* waiting_container = lv_obj_create(screen);
+    lv_obj_set_size(waiting_container, lv_pct(100), lv_pct(100));
+    lv_obj_set_flex_flow(waiting_container, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(waiting_container, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+        LV_FLEX_ALIGN_CENTER);
+
+    // Loading spinner (LVGL animates this during lv_timer_handler)
+    lv_obj_t* waiting_spinner = lv_spinner_create(waiting_container);
+    lv_obj_set_size(waiting_spinner, 60, 60);
+
+    // Waiting message
+    lv_obj_t* waiting_label = lv_label_create(waiting_container);
+    lv_label_set_text(waiting_label, "Waiting to connect...");
+}
+
+static enum smf_state_result waiting_for_connection_on_state_run(void* o) {
+    lv_timer_handler();
+
+    if (atomic_get(&connected)) {
+        smf_set_state(SMF_CTX(&ui_state_object), &ui_states[MAIN_MENU]);
     }
 
     return SMF_EVENT_HANDLED;

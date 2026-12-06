@@ -16,6 +16,7 @@
 #include <zephyr/bluetooth/uuid.h>
 
 #define BLE_CUSTOM_CHARACTERISTIC_MAX_DATA_LENGTH 64
+#define BLE_UNAVAILABLE_MARKER 0xFFFFFFFF
 
 /**
  * Typedefs

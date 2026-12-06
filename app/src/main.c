@@ -21,12 +21,8 @@
  * Local variables
  */
 
-extern struct bt_data ble_advertising_data[];
-extern struct bt_data ble_scan_response_data[];
-extern size_t advertising_data_array_size;
-extern size_t scan_response_data_array_size;
 int err;
-
+extern atomic_t restart_advertising;
 
 /*
 
@@ -165,14 +161,14 @@ int main(void) {
     printk("Bluetooth initialized!\n");
   }
 
-  // Start BLE advertising
-  err =
-      bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, ble_advertising_data, advertising_data_array_size,
-                      ble_scan_response_data, scan_response_data_array_size);
-  if (err) {
-    printk("Advertising failed to start (err %d)\n", err);
-    return 0;
-  }
+  // // Start BLE advertising
+  // err =
+  //     bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, ble_advertising_data, advertising_data_array_size,
+  //                     ble_scan_response_data, scan_response_data_array_size);
+  // if (err) {
+  //   printk("Advertising failed to start (err %d)\n", err);
+  //   return 0;
+  // }
 
   // Initialize the state machine
   state_machine_init();
@@ -185,11 +181,14 @@ int main(void) {
 
   // Run the state machine
   while (1) {
+    if (atomic_get(&restart_advertising)) {
+      state_machine_init();
+    }
     if (0 > state_machine_run()) {
       printk("Error occured while running state machine.\n");
       return 0;
     }
-
+    
     k_msleep(SLEEP_MS);
   }
   return 0;

@@ -11,6 +11,10 @@
 // Flag indicating whether or not there is new data for LVGL to re-draw onto the LCD
 bool new_data = false;
 
+// restart_advertising flag to attempt BLE re-advertising
+extern atomic_t restart_advertising;
+extern atomic_t connected;
+
 // + 1 for the null terminators
 char ble_system_details[BLE_CUSTOM_CHARACTERISTIC_MAX_DATA_LENGTH + 1];
 char ble_cpu_details[BLE_CUSTOM_CHARACTERISTIC_MAX_DATA_LENGTH + 1];
@@ -83,6 +87,22 @@ static ssize_t ble_cpu_details_write_cb(struct bt_conn* conn, const struct bt_ga
 static ssize_t ble_gpu_details_write_cb(struct bt_conn* conn, const struct bt_gatt_attr* attr,
                                         const void* buf, uint16_t len, uint16_t offset,
                                         uint8_t flags);
+
+// Connection lifecycle callbacks (logging only for now)
+static void ble_connected_cb(struct bt_conn* conn, uint8_t err);
+static void ble_disconnected_cb(struct bt_conn* conn, uint8_t reason);
+static void ble_recycled_cb(void);
+
+/**
+ * Connection callback registration
+ */
+
+// Registers our connection callbacks with the Bluetooth stack at compile time (no runtime call needed)
+BT_CONN_CB_DEFINE(ble_conn_callbacks) = {
+    .connected = ble_connected_cb,
+    .disconnected = ble_disconnected_cb,
+    .recycled = ble_recycled_cb,
+};
 
 /**
  * BLE service setup
@@ -340,3 +360,37 @@ static ssize_t ble_gpu_details_write_cb(struct bt_conn* conn, const struct bt_ga
     return len;
 }
 
+/**
+ * Connection callback definitions
+ */
+
+// Called when a connection attempt completes. err == 0 means the connection succeeded.
+static void ble_connected_cb(struct bt_conn* conn, uint8_t err) {
+    char addr[BT_ADDR_LE_STR_LEN];
+    bt_addr_le_to_str(bt_conn_get_dst(conn), addr, sizeof(addr));
+
+    if (err) {
+        printk("[BLE] Connection to %s failed (err 0x%02x)\n", addr, err);
+        return;
+    }
+
+    atomic_set(&connected, true);
+    printk("[BLE] Connected: %s\n", addr);
+}
+
+// Called when the link goes down. reason is a BT_HCI_ERR_* code (e.g. 0x13 = remote closed, 0x08 = timeout).
+// NOTE: the stack still holds a reference to conn here, so the connection object is NOT free yet.
+static void ble_disconnected_cb(struct bt_conn* conn, uint8_t reason) {
+    char addr[BT_ADDR_LE_STR_LEN];
+    bt_addr_le_to_str(bt_conn_get_dst(conn), addr, sizeof(addr));
+
+    printk("[BLE] Disconnected: %s (reason 0x%02x)\n", addr, reason);
+}
+
+// Called when a connection object has been returned to the pool.
+// NOTE: Zephyr says to treat this like an ISR -- do not call Bluetooth APIs from here.
+static void ble_recycled_cb(void) {
+    atomic_set(&connected, false);
+    atomic_set(&restart_advertising, true);    
+    printk("[BLE] Connection object recycled\n");
+}
