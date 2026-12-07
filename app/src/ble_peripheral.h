@@ -30,8 +30,8 @@ typedef struct {
 } cpu_gpu_scalar_metrics_t;
 
 typedef struct {
-    uint32_t network_down_bits; // LSB (start write)
-    uint32_t network_up_bits; // MSB (end write)
+    uint32_t network_down_kbytes; // LSB (start write)
+    uint32_t network_up_kbytes; // MSB (end write)
 } network_scalar_metrics_t;
 
 typedef struct {

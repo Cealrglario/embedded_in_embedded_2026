@@ -203,7 +203,7 @@ static void main_menu_on_state_entry(void* o) {
     lv_label_set_text(perf_metrics_text, "Performance Metrics");
     
     // Data to send to the menu change callback when the button is clicked
-    lv_obj_t* perf_state = lv_data_obj_create_alloc_assign(perf_metrics_button, &perf_metrics_state, sizeof(PERFORMANCE_METRICS));
+    lv_obj_t* perf_state = lv_data_obj_create_alloc_assign(perf_metrics_button, &perf_metrics_state, sizeof(perf_metrics_state));
 
     // When the Performance Metrics button is clicked, we want to transition to that state/menu
     lv_obj_add_event_cb(perf_metrics_button, lv_change_menu_cb, LV_EVENT_CLICKED, perf_state);
@@ -214,7 +214,7 @@ static void main_menu_on_state_entry(void* o) {
     lv_label_set_text(computer_details_text, "Computer Details");
 
     // Data to send to the menu change callback when the button is clicked
-    lv_obj_t* details_state = lv_data_obj_create_alloc_assign(computer_details_button, &computer_details_state, sizeof(COMPUTER_DETAILS));
+    lv_obj_t* details_state = lv_data_obj_create_alloc_assign(computer_details_button, &computer_details_state, sizeof(computer_details_state));
 
     // When the Computer Details button is clicked, we want to transition to that state/menu
     lv_obj_add_event_cb(computer_details_button, lv_change_menu_cb, LV_EVENT_CLICKED, details_state);
@@ -372,16 +372,16 @@ static void perf_metrics_update_labels(void) {
         lv_label_set_text(perf_metrics_ui.label_gpu_temp, "GPU Temp: N/A");
     }
 
-    if(ble_network_scalar_metrics_characteristic_data.network_down_bits != BLE_NO_DATA) {
-        snprintf(network_down_text, sizeof(network_down_text), "Net Down: %u Kb/s", ble_network_scalar_metrics_characteristic_data.network_down_bits);
+    if(ble_network_scalar_metrics_characteristic_data.network_down_kbytes != BLE_NO_DATA) {
+        snprintf(network_down_text, sizeof(network_down_text), "Net Down: %u KB/s", ble_network_scalar_metrics_characteristic_data.network_down_kbytes);
         lv_label_set_text(perf_metrics_ui.label_net_download, network_down_text);
     }
     else {
         lv_label_set_text(perf_metrics_ui.label_net_download, "Net Down: N/A");
     }
 
-    if(ble_network_scalar_metrics_characteristic_data.network_up_bits != BLE_NO_DATA) {
-        snprintf(network_up_text, sizeof(network_up_text), "Net Up: %u Kb/s", ble_network_scalar_metrics_characteristic_data.network_up_bits);
+    if(ble_network_scalar_metrics_characteristic_data.network_up_kbytes != BLE_NO_DATA) {
+        snprintf(network_up_text, sizeof(network_up_text), "Net Up: %u KB/s", ble_network_scalar_metrics_characteristic_data.network_up_kbytes);
         lv_label_set_text(perf_metrics_ui.label_net_upload, network_up_text);
     }
     else {
@@ -616,8 +616,8 @@ static void reset_on_state_entry(void* o) {
     ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_temp_celsius = BLE_NO_DATA;
     ble_cpu_gpu_scalar_metrics_characteristic_data.gpu_temp_celsius = BLE_NO_DATA;
 
-    ble_network_scalar_metrics_characteristic_data.network_down_bits = BLE_NO_DATA;
-    ble_network_scalar_metrics_characteristic_data.network_up_bits = BLE_NO_DATA;
+    ble_network_scalar_metrics_characteristic_data.network_down_kbytes = BLE_NO_DATA;
+    ble_network_scalar_metrics_characteristic_data.network_up_kbytes = BLE_NO_DATA;
 
     ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent = BLE_NO_DATA;
     ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent = BLE_NO_DATA;

@@ -14,6 +14,9 @@ import cpuinfo
 
 TARGET_DEVICE_NAME = "EiE 6248 Hardware Monitor" # Match the Zephyr config
 
+# Sent in place of a metric we couldn't read, so the board shows "N/A" (matches BLE_NO_DATA in ble_peripheral.h)
+BLE_NO_DATA = 0xFFFFFFFF
+
 # Map the C macros to Python string constants (format: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
 CHAR_UUID_SERVICE = "01928374-1234-5678-1234-56789abcdef0"
 CHAR_UUID_SCALAR = "01928374-1234-5678-1234-56789abcdef1"
@@ -107,9 +110,9 @@ def read_hwinfo_shared_memory():
     reading_fmt = "<III128s128s16sdddd"
     unpack_size = struct.calcsize(reading_fmt)
     
-    cpu_clock = 0 # Currently represents the average of all core clocks within the CPU
-    cpu_temp = 0
-    cpu_power = 0 
+    cpu_clock = BLE_NO_DATA # Currently represents the average of all core clocks within the CPU
+    cpu_temp = BLE_NO_DATA
+    cpu_power = BLE_NO_DATA
 
     # To calculate average of all core clocks
     core_clocks = []
@@ -142,6 +145,7 @@ def read_hwinfo_shared_memory():
                 cpu_power = value
         elif tReading == 6: # If reading is from a core clock sensor
             print(f'CLOCK LABEL FOUND: [{label_orig}]')
+            cpu_clock = 0
 
             # We want to display the average of the individual core clocks that we read
             if ("P-core" in label_orig or "E-core" in label_orig) and "Clock" in label_orig and "Effective" not in label_orig:
@@ -168,12 +172,15 @@ def get_scalar_metrics():
     
     # If CPU temp/power is None, then handle it and notify user to run HWiNFO with shared memory support
     if (cpu_clock == None) or (cpu_temp == None) or (cpu_power == None):
-        cpu_clock = 0
-        cpu_temp = 0
-        cpu_power = 0
+        cpu_clock = BLE_NO_DATA
+        cpu_temp = BLE_NO_DATA
+        cpu_power = BLE_NO_DATA
         print("Failed to access HWiNFO shared memory.\n")
 
-    gpu_temp = pynvml.nvmlDeviceGetTemperature(gpu_handle, pynvml.NVML_TEMPERATURE_GPU) # Retrieve instantaneous GPU temperature
+    try:
+        gpu_temp = pynvml.nvmlDeviceGetTemperature(gpu_handle, pynvml.NVML_TEMPERATURE_GPU) # Retrieve instantaneous GPU temperature
+    except:
+        gpu_temp = BLE_NO_DATA
 
     print(f'\nRetrieved scalar metrics: CPU Clock ({cpu_clock} MHz), CPU Power ({cpu_power} W), CPU Temp ({cpu_temp}°C), GPU Temp ({gpu_temp}°C)')
     return int(cpu_clock), int(cpu_power), int(cpu_temp), int(gpu_temp)
@@ -196,11 +203,11 @@ def get_network_metrics():
     last_net_bytes_sent = psutil.net_io_counters().bytes_sent
     last_net_time = current_time
 
-    down_bits = (current_bytes_recv_since_last / time_since_last) / (1e3) # Get average download network activity in Kb/s since last iteration
-    up_bits = (current_bytes_sent_since_last / time_since_last) / (1e3) # Get average upload network activity in Kb/s since last iteration
+    down_bytes = (current_bytes_recv_since_last / time_since_last) / (1e3) # Get average download network activity in KB/s since last iteration
+    up_bytes = (current_bytes_sent_since_last / time_since_last) / (1e3) # Get average upload network activity in KB/s since last iteration
 
-    print(f'Retrieved network metrics: Network Download ({down_bits} Kb/s), Network Upload ({up_bits} Kb/s)')
-    return int(down_bits), int(up_bits)
+    print(f'Retrieved network metrics: Network Download ({down_bytes} KB/s), Network Upload ({up_bytes} KB/s)')
+    return int(down_bytes), int(up_bytes)
 
 def get_percentage_metrics():
     # Use psutil for CPU % and RAM usage (convert bytes to GB)
@@ -211,7 +218,7 @@ def get_percentage_metrics():
         gpu_util = pynvml.nvmlDeviceGetUtilizationRates(gpu_handle) # Retrieve instantaneous GPU usage percentage
         gpu_percent = gpu_util.gpu
     except(pynvml.NVMLError):
-        gpu_percent = 0
+        gpu_percent = BLE_NO_DATA
 
     ram_usage_percent = psutil.virtual_memory().percent # Retrieve instantaneous RAM usage in percent
 
