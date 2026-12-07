@@ -15,8 +15,8 @@
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/uuid.h>
 
-#define BLE_CUSTOM_CHARACTERISTIC_MAX_DATA_LENGTH 64
-#define BLE_UNAVAILABLE_MARKER 0xFFFFFFFF
+#define BLE_CUSTOM_CHARACTERISTIC_MAX_DATA_LENGTH 55
+#define BLE_NO_DATA 0xFFFFFFFF
 
 /**
  * Typedefs
@@ -30,8 +30,8 @@ typedef struct {
 } cpu_gpu_scalar_metrics_t;
 
 typedef struct {
-    uint32_t network_down_bits; // LSB (start write)
-    uint32_t network_up_bits; // MSB (end write)
+    uint32_t network_down_kbytes; // LSB (start write)
+    uint32_t network_up_kbytes; // MSB (end write)
 } network_scalar_metrics_t;
 
 typedef struct {
