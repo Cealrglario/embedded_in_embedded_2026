@@ -6,6 +6,7 @@ import psutil
 import pynvml
 import struct
 import bleak
+from bleak.exc import BleakError
 import time
 import asyncio
 import mmap
@@ -262,48 +263,53 @@ def pack_metrics_to_bytes(metric_type, data_array):
 Asynchronous BLE Main Loop
 '''
 async def run_ble_client():
-    # Step 1: Scan for the nRF52840
-    device = await bleak.BleakScanner.find_device_by_name(TARGET_DEVICE_NAME)
-    
-    if device == None:
-        print("Device not found.")
-        return
-
-    # Step 2: Establish Connection
-    async with bleak.BleakClient(device) as client:
-        print("Connected!")
-        system_details, cpu_details, gpu_details = get_computer_details()
-
-        # Pack details
-        system_details_bytes = pack_metrics_to_bytes("details", system_details)
-        cpu_details_bytes = pack_metrics_to_bytes("details", cpu_details)
-        gpu_details_bytes = pack_metrics_to_bytes("details", gpu_details)
-
-        # We only want to send computer details to the server one time
-        await client.write_gatt_char(CHAR_UUID_SYSTEM_DETAILS, system_details_bytes, response=False)
-        await client.write_gatt_char(CHAR_UUID_CPU_DETAILS, cpu_details_bytes, response=False)
-        await client.write_gatt_char(CHAR_UUID_GPU_DETAILS, gpu_details_bytes, response=False)
+    while True: # We want the script to run indefinitely, even between errors, to keep trying to find devices
+        # Step 1: Scan for the nRF52840
+        device = await bleak.BleakScanner.find_device_by_name(TARGET_DEVICE_NAME)
         
-        # Step 3: The infinite transmission loop
-        while True:
-            # Gather metrics
-            scalar_data = get_scalar_metrics()
-            network_data = get_network_metrics()
-            percent_data = get_percentage_metrics()
-            
-            # Pack metrics
-            scalar_bytes = pack_metrics_to_bytes("scalar", scalar_data)
-            network_bytes = pack_metrics_to_bytes("network", network_data)
-            percent_bytes = pack_metrics_to_bytes("percent", percent_data)
-            
-            # Send to nRF52840
-            # Use Write Without Response to match Zephyr BT_GATT_CHRC_WRITE_WITHOUT_RESP
-            await client.write_gatt_char(CHAR_UUID_SCALAR, scalar_bytes, response=False)
-            await client.write_gatt_char(CHAR_UUID_PERCENT, percent_bytes, response=False)
-            await client.write_gatt_char(CHAR_UUID_NETWORK, network_bytes, response=False)
-            
-            # Send the metrics every 2 seconds so we don't overwhelm the BLE connection
-            await asyncio.sleep(2)
+        if device == None:
+            print("Device not found.")
+            continue
+
+        # Step 2: Establish Connection
+        try:
+            async with bleak.BleakClient(device) as client:
+                print("Connected!")
+                system_details, cpu_details, gpu_details = get_computer_details()
+
+                # Pack details
+                system_details_bytes = pack_metrics_to_bytes("details", system_details)
+                cpu_details_bytes = pack_metrics_to_bytes("details", cpu_details)
+                gpu_details_bytes = pack_metrics_to_bytes("details", gpu_details)
+
+                # We only want to send computer details to the server one time per connection
+                await client.write_gatt_char(CHAR_UUID_SYSTEM_DETAILS, system_details_bytes, response=False)
+                await client.write_gatt_char(CHAR_UUID_CPU_DETAILS, cpu_details_bytes, response=False)
+                await client.write_gatt_char(CHAR_UUID_GPU_DETAILS, gpu_details_bytes, response=False)
+                
+                # Step 3: The infinite transmission loop
+                while True:
+                    # Gather metrics
+                    scalar_data = get_scalar_metrics()
+                    network_data = get_network_metrics()
+                    percent_data = get_percentage_metrics()
+                    
+                    # Pack metrics
+                    scalar_bytes = pack_metrics_to_bytes("scalar", scalar_data)
+                    network_bytes = pack_metrics_to_bytes("network", network_data)
+                    percent_bytes = pack_metrics_to_bytes("percent", percent_data)
+                    
+                    # Send to nRF52840
+                    # Use Write Without Response to match Zephyr BT_GATT_CHRC_WRITE_WITHOUT_RESP
+                    await client.write_gatt_char(CHAR_UUID_SCALAR, scalar_bytes, response=False)
+                    await client.write_gatt_char(CHAR_UUID_PERCENT, percent_bytes, response=False)
+                    await client.write_gatt_char(CHAR_UUID_NETWORK, network_bytes, response=False)
+                    
+                    # Send the metrics every 2 seconds so we don't overwhelm the BLE connection
+                    await asyncio.sleep(2)
+        except (BleakError, TimeoutError) as e: # if the connection attempt OR gatt writes fail
+            print(f"BLE connection lost: {e}")
+            continue # try reconnecting
 
 if __name__ == "__main__":
     asyncio.run(run_ble_client())
