@@ -9,7 +9,8 @@ import bleak
 from bleak.exc import BleakError
 import time
 import asyncio
-import mmap
+import ctypes
+from ctypes import wintypes
 import platform
 import cpuinfo
 
@@ -29,11 +30,30 @@ CHAR_UUID_GPU_DETAILS = "01928374-1234-5678-1234-56789abcdef6"
 
 # Define the shared memory name to obtain motherboard sensor data from HWiNFO64
 shm_name = "Global\\HWiNFO_SENS_SM2"
-shm_size = 1024*1024 # 1 MB is safely large enough to capture the header and all sensor readings.
+
+# Tell Python how to call the Windows functions that open and read HWiNFO's shared memory
+FILE_MAP_READ = 4 # Windows' code for "read-only access"
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+kernel32.OpenFileMappingW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+kernel32.OpenFileMappingW.restype = wintypes.HANDLE
+
+kernel32.MapViewOfFile.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_size_t]
+kernel32.MapViewOfFile.restype = ctypes.c_void_p
+
+kernel32.UnmapViewOfFile.argtypes = [ctypes.c_void_p]
+kernel32.UnmapViewOfFile.restype = wintypes.BOOL
+
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.CloseHandle.restype = wintypes.BOOL
 
 # Initialize pynvml and grab the handle for the primary GPU which we want to read (GPU0)
-pynvml.nvmlInit()
-gpu_handle = pynvml.nvmlDeviceGetHandleByIndex(0)
+try:
+    pynvml.nvmlInit()
+    gpu_handle = pynvml.nvmlDeviceGetHandleByIndex(0)
+except Exception as e:
+    print(f"Couldn't find NVIDIA GPU: {e}")
+    gpu_handle = None
 
 # Global variables to keep track of network download and upload activity (since starting this script, NOT since computer boot-up)
 last_net_bytes_recv = psutil.net_io_counters().bytes_recv
@@ -45,123 +65,131 @@ Hardware Acquisition Functions
 '''
 
 def read_hwinfo_shared_memory():
-    # fileno is -1 for Windows named shared memory.
-    try:
-        shared_memory = mmap.mmap(-1, shm_size, shm_name, mmap.ACCESS_READ)
-    except:
-        print("\nError: HWiNFO shared memory not found.")
+    # Ask Windows to open the existing shared memory block (read-only). This works without admin.
+    handle = kernel32.OpenFileMappingW(FILE_MAP_READ, False, shm_name)
+    if not handle:
+        print(f"\nError: couldn't open HWiNFO shared memory (Windows error {ctypes.get_last_error()})")
         print("Please ensure HWiNFO64 is running and 'Shared Memory Support' is enabled.")
         return None, None, None # Return three values as typically we'd return CPU clock, temperature and CPU package power
-    
-    # Parse the SM2 (shared memory) header
-    # L = 32-bit unsigned int, Q = 64-bit unsigned int
-    # We need to parse this header as it contains details of which exact bytes in this shared memory bytestream represent the sensor data we want
 
-    # The header has the following format due to the C++ definition of the HWiNFO64 shared memory block as follows:
-    '''
-    typedef struct _HWiNFO_SENSORS_SHARED_MEM2 {
-        DWORD  dwSignature;             // Magic number to verify HWiNFO
-        DWORD  dwVersion;               // Shared memory version
-        DWORD  dwRevision;              // Shared memory revision
-        __int64 poll_time;              // Timestamp of the last sensor poll
-        DWORD  dwOffsetOfSensorSection; // Memory offset where sensor names start
-        DWORD  dwSizeOfSensorElement;   // Size in bytes of one sensor element
-        DWORD  dwNumSensorElements;     // Total number of sensors
-        DWORD  dwOffsetOfReadingSection;// Memory offset where actual sensor information starts
-        DWORD  dwSizeOfReadingElement;  // Size in bytes of one reading element struct
-        DWORD  dwNumReadingElements;    // Total number of sensors with values to read
-    } HWiNFO_SENSORS_SHARED_MEM2;
-    '''
-
-    header_format = "<LLLQLLLLLL"
-    header_size = struct.calcsize(header_format)
-    
-    shared_memory.seek(0) # Point to the start of the shared memory
-    header_data = shared_memory.read(header_size) # Read the entire SM2 header
-    if len(header_data) < header_size:
-        return None, None, None # We may have read the wrong shared memory block somehow if we get here
-    
-    # Unpack the raw memory bytestream into distinct sections
-    (signature, version, revision, poll_time, 
-     offset_sensors, size_sensor, num_sensors, 
-     offset_readings, size_reading, num_readings) = struct.unpack(header_format, header_data)
-    
-    # Validate that we're reading proper HWiNFO data
-    if signature == 0x0:
-        print("Cannot read HWiNFO shared memory region as it is empty.\n")
+    # Make the block's contents visible in our program's memory. view is the address where they start.
+    view = kernel32.MapViewOfFile(handle, FILE_MAP_READ, 0, 0, 0)
+    if not view:
+        print(f"\nError: couldn't read HWiNFO shared memory (Windows error {ctypes.get_last_error()})")
+        kernel32.CloseHandle(handle) # The block was opened, so release it before leaving
         return None, None, None
     
-    # Define the Reading Element struct which is the struct WITHIN the shared memory block that contains our actual sensor data that we want to look through
-    # 3x uint32 (12b), 2x char[128] (256b), 1x char[16] (16b), 4x double (32b) = 316 bytes total
-    # The Reading Element struct holds information pertaining to each sensor and is defined as follows in C++, hence the following formatting:
-    '''
-    typedef struct _HWiNFO_SENSORS_READING_ELEMENT {
-        SENSOR_READING_TYPE tReading; // Enum/DWORD: Type of sensor (Temp, Power, etc.)
-        DWORD dwSensorIndex;          // The index of the parent sensor block
-        DWORD dwReadingID;            // Unique ID for this specific reading
-        char szLabelOrig[128];        // Original label string (e.g., "CPU Package")
-        char szLabelUser[128];        // Custom label if renamed by the user
-        char szUnit[16];              // Unit string (e.g., "°C", "W", "RPM")
-        double Value;                 // Current sensor value
-        double ValueMin;              // Minimum recorded value
-        double ValueMax;              // Maximum recorded value
-        double ValueAvg;              // Average recorded value
-    } HWiNFO_SENSORS_READING_ELEMENT;
-    '''
-    reading_fmt = "<III128s128s16sdddd"
-    unpack_size = struct.calcsize(reading_fmt)
-    
-    cpu_clock = BLE_NO_DATA # Currently represents the average of all core clocks within the CPU
-    cpu_temp = BLE_NO_DATA
-    cpu_power = BLE_NO_DATA
+    try:
+        # Parse the SM2 (shared memory) header
+        # L = 32-bit unsigned int, Q = 64-bit unsigned int
+        # We need to parse this header as it contains details of which exact bytes in this shared memory bytestream represent the sensor data we want
 
-    # To calculate average of all core clocks
-    core_clocks = []
+        # The header has the following format due to the C++ definition of the HWiNFO64 shared memory block as follows:
+        '''
+        typedef struct _HWiNFO_SENSORS_SHARED_MEM2 {
+            DWORD  dwSignature;             // Magic number to verify HWiNFO
+            DWORD  dwVersion;               // Shared memory version
+            DWORD  dwRevision;              // Shared memory revision
+            __int64 poll_time;              // Timestamp of the last sensor poll
+            DWORD  dwOffsetOfSensorSection; // Memory offset where sensor names start
+            DWORD  dwSizeOfSensorElement;   // Size in bytes of one sensor element
+            DWORD  dwNumSensorElements;     // Total number of sensors
+            DWORD  dwOffsetOfReadingSection;// Memory offset where actual sensor information starts
+            DWORD  dwSizeOfReadingElement;  // Size in bytes of one reading element struct
+            DWORD  dwNumReadingElements;    // Total number of sensors with values to read
+        } HWiNFO_SENSORS_SHARED_MEM2;
+        '''
 
-    # max_core_clock = 0
-
-    # Loop through the Reading Element struct to find our CPU temp and package power readings
-    for i in range(num_readings):
-        shared_memory.seek(offset_readings + (i * size_reading)) # Start reading from the beginning of sensor values and read each value sequentially
-        reading_data = shared_memory.read(size_reading) # Read the sensor value as a raw bytestream
-
-        # Unpack the raw bytestream into distinct values up to the size of each sensor reading (calculated with the formatting)
-        (tReading, sensor_idx, reading_id, label_orig_bytes, label_user_bytes, 
-         unit_bytes, value, val_min, val_max, val_avg) = struct.unpack(reading_fmt, reading_data[:unpack_size]) 
+        header_format = "<LLLQLLLLLL"
+        header_size = struct.calcsize(header_format)
         
-        # Decode the original sensor label and strip the null terminators
-        try:
-            label_orig = label_orig_bytes.decode('utf-8', errors='ignore').split('\x00')[0]
-        except:
-            continue
+        header_data = ctypes.string_at(view, header_size) # Copy the entire SM2 header out of shared memory
+        
+        # Unpack the raw memory bytestream into distinct sections
+        (signature, version, revision, poll_time, 
+         offset_sensors, size_sensor, num_sensors, 
+         offset_readings, size_reading, num_readings) = struct.unpack(header_format, header_data)
+        
+        # Validate that we're reading proper HWiNFO data
+        if signature == 0x0:
+            print("Cannot read HWiNFO shared memory region as it is empty.\n")
+            return None, None, None
+        
+        # Define the Reading Element struct which is the struct WITHIN the shared memory block that contains our actual sensor data that we want to look through
+        # 3x uint32 (12b), 2x char[128] (256b), 1x char[16] (16b), 4x double (32b) = 316 bytes total
+        # The Reading Element struct holds information pertaining to each sensor and is defined as follows in C++, hence the following formatting:
+        '''
+        typedef struct _HWiNFO_SENSORS_READING_ELEMENT {
+            SENSOR_READING_TYPE tReading; // Enum/DWORD: Type of sensor (Temp, Power, etc.)
+            DWORD dwSensorIndex;          // The index of the parent sensor block
+            DWORD dwReadingID;            // Unique ID for this specific reading
+            char szLabelOrig[128];        // Original label string (e.g., "CPU Package")
+            char szLabelUser[128];        // Custom label if renamed by the user
+            char szUnit[16];              // Unit string (e.g., "°C", "W", "RPM")
+            double Value;                 // Current sensor value
+            double ValueMin;              // Minimum recorded value
+            double ValueMax;              // Maximum recorded value
+            double ValueAvg;              // Average recorded value
+        } HWiNFO_SENSORS_READING_ELEMENT;
+        '''
+        reading_fmt = "<III128s128s16sdddd"
+        unpack_size = struct.calcsize(reading_fmt)
+        
+        cpu_clock = BLE_NO_DATA # Currently represents the average of all core clocks within the CPU
+        cpu_temp = BLE_NO_DATA
+        cpu_power = BLE_NO_DATA
 
-        # Filter for CPU clock, temperature and package power
-        if tReading == 1: # If reading is from a temperature sensor
-            print(f'TEMPERATURE LABEL FOUND: [{label_orig}]')
-            if label_orig in ["CPU Package", "CPU (Tctl/Tdie)"]: # CPU Package for Intel, CPU (Tctl/Tdie) for AMD
-                cpu_temp = value
-        elif tReading == 5: # If reading is from a power draw sensor
-            print(f'POWER LABEL FOUND: [{label_orig}]')
-            if label_orig == "CPU Package Power":
-                cpu_power = value
-        elif tReading == 6: # If reading is from a core clock sensor
-            print(f'CLOCK LABEL FOUND: [{label_orig}]')
-            cpu_clock = 0
+        # To calculate average of all core clocks
+        core_clocks = []
 
-            # We want to display the average of the individual core clocks that we read
-            if ("P-core" in label_orig or "E-core" in label_orig) and "Clock" in label_orig and "Effective" not in label_orig:
-                core_clocks.append(value)
-                # if value > max_core_clock:
-                #     max_core_clock = value
+        # max_core_clock = 0
 
-    # Always clean up the memory map mapping
-    shared_memory.close()
+        # Loop through the Reading Element struct to find our CPU temp and package power readings
+        for i in range(num_readings):
+            reading_address = view + offset_readings + (i * size_reading) # Address of this sensor reading within shared memory
+            reading_data = ctypes.string_at(reading_address, size_reading) # Copy the sensor reading out as a raw bytestream
 
-    for value in core_clocks:
-        cpu_clock += value
+            # Unpack the raw bytestream into distinct values up to the size of each sensor reading (calculated with the formatting)
+            (tReading, sensor_idx, reading_id, label_orig_bytes, label_user_bytes, 
+            unit_bytes, value, val_min, val_max, val_avg) = struct.unpack(reading_fmt, reading_data[:unpack_size]) 
+            
+            # Decode the original sensor label and strip the null terminators
+            try:
+                label_orig = label_orig_bytes.decode('utf-8', errors='ignore').split('\x00')[0]
+            except:
+                continue
 
-    cpu_clock = cpu_clock / len(core_clocks) # Get average core clock
-    # cpu_clock = max_core_clock
+            # Filter for CPU clock, temperature and package power
+            if tReading == 1: # If reading is from a temperature sensor
+                print(f'TEMPERATURE LABEL FOUND: [{label_orig}]')
+                if label_orig in ["CPU Package", "CPU (Tctl/Tdie)"]: # CPU Package for Intel, CPU (Tctl/Tdie) for AMD
+                    cpu_temp = value
+            elif tReading == 5: # If reading is from a power draw sensor
+                print(f'POWER LABEL FOUND: [{label_orig}]')
+                if label_orig == "CPU Package Power":
+                    cpu_power = value
+            elif tReading == 6: # If reading is from a core clock sensor
+                print(f'CLOCK LABEL FOUND: [{label_orig}]')
+                cpu_clock = 0
+
+                # We want to display the average of the individual core clocks that we read
+                if ("P-core" in label_orig or "E-core" in label_orig) and "Clock" in label_orig and "Effective" not in label_orig:
+                    core_clocks.append(value)
+                    # if value > max_core_clock:
+                    #     max_core_clock = value
+
+    finally:
+        # Always release the shared memory, however we leave the try block
+        kernel32.UnmapViewOfFile(view)
+        kernel32.CloseHandle(handle)
+
+    try: # only works for P-core and E-core Intel CPUs
+        for value in core_clocks:
+            cpu_clock += value
+
+        cpu_clock = cpu_clock / len(core_clocks) # Get average core clock
+    except Exception as e:
+        print(f"Error during core clock calculation: {e}")
 
     return cpu_clock, cpu_temp, cpu_power
 
@@ -180,7 +208,8 @@ def get_scalar_metrics():
 
     try:
         gpu_temp = pynvml.nvmlDeviceGetTemperature(gpu_handle, pynvml.NVML_TEMPERATURE_GPU) # Retrieve instantaneous GPU temperature
-    except:
+    except Exception as e:
+        print(f"Couldn't get GPU temperature: {e}")
         gpu_temp = BLE_NO_DATA
 
     print(f'\nRetrieved scalar metrics: CPU Clock ({cpu_clock} MHz), CPU Power ({cpu_power} W), CPU Temp ({cpu_temp}°C), GPU Temp ({gpu_temp}°C)')
@@ -218,7 +247,8 @@ def get_percentage_metrics():
     try:
         gpu_util = pynvml.nvmlDeviceGetUtilizationRates(gpu_handle) # Retrieve instantaneous GPU usage percentage
         gpu_percent = gpu_util.gpu
-    except(pynvml.NVMLError):
+    except(pynvml.NVMLError) as e:
+        print(f"Couldn't get GPU usage: {e}")
         gpu_percent = BLE_NO_DATA
 
     ram_usage_percent = psutil.virtual_memory().percent # Retrieve instantaneous RAM usage in percent
@@ -233,7 +263,12 @@ def get_computer_details():
 
     system_details = platform.node()
     cpu_details = cpuinfo.get_cpu_info()['brand_raw']
-    gpu_details = pynvml.nvmlDeviceGetName(gpu_handle)
+
+    try:
+        gpu_details = pynvml.nvmlDeviceGetName(gpu_handle)
+    except Exception as e:
+        print(f"Couldn't get GPU name: {e}")
+        gpu_details = ""
 
     return system_details, cpu_details, gpu_details
      
