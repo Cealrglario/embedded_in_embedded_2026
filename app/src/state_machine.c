@@ -470,12 +470,18 @@ static void computer_details_on_state_entry(void* o) {
     lv_obj_set_style_pad_all(details_container, 20, 0);
 
     computer_details_ui.label_system_details = lv_label_create(details_container);
+    lv_obj_set_width(computer_details_ui.label_system_details, lv_pct(100));
+    lv_obj_set_style_text_align(computer_details_ui.label_system_details, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(computer_details_ui.label_system_details, "System: N/A");
 
     computer_details_ui.label_cpu_details = lv_label_create(details_container);
+    lv_obj_set_width(computer_details_ui.label_cpu_details, lv_pct(100));
+    lv_obj_set_style_text_align(computer_details_ui.label_cpu_details, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(computer_details_ui.label_cpu_details, "CPU: N/A");
 
     computer_details_ui.label_gpu_details = lv_label_create(details_container);
+    lv_obj_set_width(computer_details_ui.label_gpu_details, lv_pct(100));
+    lv_obj_set_style_text_align(computer_details_ui.label_gpu_details, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(computer_details_ui.label_gpu_details, "GPU: N/A");
 
     // Show whatever details we already have instead of waiting for the next BLE write
