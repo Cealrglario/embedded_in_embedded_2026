@@ -1,0 +1,17 @@
+# Third-party packages required by gatt_client.py
+# Install with:  python -m pip install -r requirements.txt
+#
+# NOTE: some pip names differ from the import names used in the code.
+
+# BLE client (scanning, connecting, GATT writes). The reconnect logic relies on bleak 3.x behaviour.
+bleak>=3.1
+
+# CPU %, RAM %, and network byte counters
+psutil
+
+# CPU brand name  ->  imported as "cpuinfo"
+py-cpuinfo
+
+# NVIDIA GPU metrics (NVML)  ->  imported as "pynvml"
+# (replaces the deprecated "pynvml" package from PyPI)
+nvidia-ml-py
