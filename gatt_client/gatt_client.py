@@ -3,7 +3,6 @@ Constants & Configuration
 '''
 
 import psutil
-import pynvml
 import struct
 import bleak
 from bleak.exc import BleakError
@@ -47,13 +46,16 @@ kernel32.UnmapViewOfFile.restype = wintypes.BOOL
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 kernel32.CloseHandle.restype = wintypes.BOOL
 
-# Initialize pynvml and grab the handle for the primary GPU which we want to read (GPU0)
-try:
-    pynvml.nvmlInit()
-    gpu_handle = pynvml.nvmlDeviceGetHandleByIndex(0)
-except Exception as e:
-    print(f"Couldn't find NVIDIA GPU: {e}")
-    gpu_handle = None
+# GPU usage labels differ by vendor, so we accept several. Earlier in the list = preferred when more than one is present.
+GPU_USAGE_LABELS = [
+    "GPU Core Load",    # NVIDIA (not yet verified on the Legion)
+    "GPU Utilization",  # AMD (seen on the IdeaPad's Radeon Vega)
+    "GPU D3D Usage",    # Reported by Windows for every GPU, including Intel iGPUs (last resort)
+]
+
+# If there is more than one GPU sensor, report the first one whose name starts with the earliest prefix in this list.
+# "GPU [#" = discrete GPU, "iGPU [#" = integrated GPU, "" = any other GPU sensor (every string starts with "")
+GPU_SENSOR_PREFERENCE = ["GPU [#", "iGPU [#", ""]
 
 # Global variables to keep track of network download and upload activity (since starting this script, NOT since computer boot-up)
 last_net_bytes_recv = psutil.net_io_counters().bytes_recv
@@ -70,14 +72,14 @@ def read_hwinfo_shared_memory():
     if not handle:
         print(f"\nError: couldn't open HWiNFO shared memory (Windows error {ctypes.get_last_error()})")
         print("Please ensure HWiNFO64 is running and 'Shared Memory Support' is enabled.")
-        return None, None, None # Return three values as typically we'd return CPU clock, temperature and CPU package power
+        return None # On success we return a dict of readings, so None means "couldn't read anything"
 
     # Make the block's contents visible in our program's memory. view is the address where they start.
     view = kernel32.MapViewOfFile(handle, FILE_MAP_READ, 0, 0, 0)
     if not view:
         print(f"\nError: couldn't read HWiNFO shared memory (Windows error {ctypes.get_last_error()})")
         kernel32.CloseHandle(handle) # The block was opened, so release it before leaving
-        return None, None, None
+        return None
     
     try:
         # Parse the SM2 (shared memory) header
@@ -113,7 +115,7 @@ def read_hwinfo_shared_memory():
         # Validate that we're reading proper HWiNFO data
         if signature == 0x0:
             print("Cannot read HWiNFO shared memory region as it is empty.\n")
-            return None, None, None
+            return None
         
         # Define the Reading Element struct which is the struct WITHIN the shared memory block that contains our actual sensor data that we want to look through
         # 3x uint32 (12b), 2x char[128] (256b), 1x char[16] (16b), 4x double (32b) = 316 bytes total
@@ -134,6 +136,27 @@ def read_hwinfo_shared_memory():
         '''
         reading_fmt = "<III128s128s16sdddd"
         unpack_size = struct.calcsize(reading_fmt)
+
+        # Sensor Element struct: 2x uint32 (8b), 2x char[128] (256b) = 264 bytes we know about
+        sensor_fmt = "<II128s128s"
+        sensor_unpack_size = struct.calcsize(sensor_fmt)
+
+        sensor_names = []  # sensor_names[N] will hold the name of sensor number N
+
+        for s in range(num_sensors):                                   
+            sensor_address = view + offset_sensors + (s * size_sensor) # go to sensor memory block, read each sensor
+            sensor_data = ctypes.string_at(sensor_address, size_sensor)
+
+            (sensor_id, sensor_inst, name_orig_bytes, name_user_bytes) = \
+                struct.unpack(sensor_fmt, sensor_data[:sensor_unpack_size]) # only unpack what the format describes
+
+            try:
+                sensor_name = name_orig_bytes.decode('utf-8', errors='ignore').split('\x00')[0]
+            except:
+                sensor_names.append("N/A")
+                continue
+
+            sensor_names.append(sensor_name)
         
         cpu_clock = BLE_NO_DATA # Currently represents the average of all core clocks within the CPU
         cpu_temp = BLE_NO_DATA
@@ -141,6 +164,10 @@ def read_hwinfo_shared_memory():
 
         # To calculate average of all core clocks
         core_clocks = []
+
+        # Every GPU sensor we come across, keyed by its sensor index. We decide which one to report after the loop.
+        # Each entry looks like: {"name": "iGPU [#0]: AMD Radeon Vega", "temp": 64.0, "usage": {"GPU Utilization": 6.0, ...}}
+        gpu_sensors = {}
 
         # max_core_clock = 0
 
@@ -159,24 +186,48 @@ def read_hwinfo_shared_memory():
             except:
                 continue
 
-            # Filter for CPU clock, temperature and package power
-            if tReading == 1: # If reading is from a temperature sensor
-                print(f'TEMPERATURE LABEL FOUND: [{label_orig}]')
-                if label_orig in ["CPU Package", "CPU (Tctl/Tdie)"]: # CPU Package for Intel, CPU (Tctl/Tdie) for AMD
-                    cpu_temp = value
-            elif tReading == 5: # If reading is from a power draw sensor
-                print(f'POWER LABEL FOUND: [{label_orig}]')
-                if label_orig == "CPU Package Power":
-                    cpu_power = value
-            elif tReading == 6: # If reading is from a core clock sensor
-                print(f'CLOCK LABEL FOUND: [{label_orig}]')
-                cpu_clock = 0
+            parent_sensor = sensor_names[sensor_idx] # sensor that the readings are coming from 
 
-                # We want to display the average of the individual core clocks that we read
-                if ("P-core" in label_orig or "E-core" in label_orig) and "Clock" in label_orig and "Effective" not in label_orig:
-                    core_clocks.append(value)
-                    # if value > max_core_clock:
-                    #     max_core_clock = value
+            if ("CPU" in parent_sensor):
+                # Filter for CPU clock, temperature and package power
+                if tReading == 1: # If reading is from a temperature sensor
+                    print(f'CPU TEMPERATURE LABEL FOUND: [{label_orig}]')
+                    if label_orig in ["CPU Package", "CPU (Tctl/Tdie)"]: # CPU Package for Intel, CPU (Tctl/Tdie) for AMD
+                        cpu_temp = value
+                elif tReading == 5: # If reading is from a power draw sensor
+                    print(f'CPU POWER LABEL FOUND: [{label_orig}]')
+                    if label_orig == "CPU Package Power":
+                        cpu_power = value
+                elif tReading == 6: # If reading is from a core clock sensor
+                    print(f'CPU CLOCK LABEL FOUND: [{label_orig}]')
+                    cpu_clock = 0 # DO NOT MOVE THIS LINE, or you'll get a divide by zero later
+
+                    # We want to display the average of the individual core clocks that we read
+                    if ("P-core" in label_orig or "E-core" in label_orig) and "Clock" in label_orig and "Effective" not in label_orig:
+                        # Intel E-core and P-core CPU
+                        core_clocks.append(value)
+                        # if value > max_core_clock:
+                        #     max_core_clock = value
+
+                    elif ("Core" in label_orig and "Clock" in label_orig and "Effective" not in label_orig):
+                        # Any other CPU (as far as I know so far, reports will be needed for CPUs not reporting)
+                        core_clocks.append(value)
+            elif ("GPU" in parent_sensor): # Matches both "GPU [#0]: ..." (discrete) and "iGPU [#0]: ..." (integrated)
+                # First reading from this GPU sensor? Create its entry with "not found yet" defaults
+                if sensor_idx not in gpu_sensors:
+                    gpu_sensors[sensor_idx] = {"name": parent_sensor, "temp": BLE_NO_DATA, "usage": {}}
+                gpu = gpu_sensors[sensor_idx]
+
+                if tReading == 1: # If reading is from a temperature sensor
+                    print(f"GPU TEMPERATURE LABEL FOUND: [{label_orig}]")
+                    if label_orig == "GPU Temperature":
+                        gpu["temp"] = value
+                elif tReading == 7: # If reading is from a usage sensor
+                    print(f"GPU UTILIZATION LABEL FOUND: [{label_orig}]")
+                    if label_orig in GPU_USAGE_LABELS:
+                        gpu["usage"][label_orig] = value # Keep all candidates; the preferred one is picked after the loop
+            else:
+                continue
 
     finally:
         # Always release the shared memory, however we leave the try block
@@ -190,47 +241,75 @@ def read_hwinfo_shared_memory():
         cpu_clock = cpu_clock / len(core_clocks) # Get average core clock
     except Exception as e:
         print(f"Error during core clock calculation: {e}")
-
-    return cpu_clock, cpu_temp, cpu_power
-
-
-def get_scalar_metrics():
-    # Use HWiNFO64 shared memory for CPU Clock/Temp/Power
-    # Use pynvml to get GPU Temp
-    cpu_clock, cpu_temp, cpu_power = read_hwinfo_shared_memory() # Retrieve instantaneous CPU temperature and package power
-    
-    # If CPU temp/power is None, then handle it and notify user to run HWiNFO with shared memory support
-    if (cpu_clock == None) or (cpu_temp == None) or (cpu_power == None):
         cpu_clock = BLE_NO_DATA
-        cpu_temp = BLE_NO_DATA
-        cpu_power = BLE_NO_DATA
-        print("Failed to access HWiNFO shared memory.\n")
 
-    try:
-        gpu_temp = pynvml.nvmlDeviceGetTemperature(gpu_handle, pynvml.NVML_TEMPERATURE_GPU) # Retrieve instantaneous GPU temperature
-    except Exception as e:
-        print(f"Couldn't get GPU temperature: {e}")
-        gpu_temp = BLE_NO_DATA
+    # Pick which GPU sensor to report: try each prefix in order of preference, take the first sensor that matches
+    chosen_gpu = None
+    for prefix in GPU_SENSOR_PREFERENCE:
+        matches = [gpu for gpu in gpu_sensors.values() if gpu["name"].startswith(prefix)]
+        if matches:
+            chosen_gpu = matches[0]
+            break
+
+    gpu_name = "N/A"
+    gpu_temp = BLE_NO_DATA
+    gpu_usage = BLE_NO_DATA
+
+    if chosen_gpu is not None:
+        # "iGPU [#0]: AMD Radeon Vega" -> "AMD Radeon Vega" (split once at the first ": " and keep the part after it)
+        gpu_name = chosen_gpu["name"].split(": ", 1)[-1]
+        gpu_temp = chosen_gpu["temp"]
+
+        # Take the most preferred usage label this GPU actually reported
+        for label in GPU_USAGE_LABELS:
+            if label in chosen_gpu["usage"]:
+                gpu_usage = chosen_gpu["usage"][label]
+                break
+
+    return {
+        "cpu_clock": cpu_clock,
+        "cpu_temp": cpu_temp,
+        "cpu_power": cpu_power,
+        "gpu_name": gpu_name,
+        "gpu_temp": gpu_temp,
+        "gpu_usage": gpu_usage,
+    }
+
+
+def get_scalar_metrics(hw):
+    # hw is the dict returned by read_hwinfo_shared_memory() (one snapshot per loop), or None if HWiNFO couldn't be read
+    # All four values (CPU Clock/Temp/Power and GPU Temp) come from HWiNFO64 shared memory
+    if hw is None:
+        # Notify user to run HWiNFO with shared memory support, and send N/A for everything
+        print("Failed to access HWiNFO shared memory.\n")
+        cpu_clock = cpu_temp = cpu_power = gpu_temp = BLE_NO_DATA
+    else:
+        cpu_clock = hw["cpu_clock"]
+        cpu_temp = hw["cpu_temp"]
+        cpu_power = hw["cpu_power"]
+        gpu_temp = hw["gpu_temp"]
 
     print(f'\nRetrieved scalar metrics: CPU Clock ({cpu_clock} MHz), CPU Power ({cpu_power} W), CPU Temp ({cpu_temp}°C), GPU Temp ({gpu_temp}°C)')
     return int(cpu_clock), int(cpu_power), int(cpu_temp), int(gpu_temp)
 
 def get_network_metrics():
     # Use psutil.net_io_counters() to get bytes sent/recv
-    # Convert to bits
+    # Convert to bytes
     global last_net_bytes_recv
     global last_net_bytes_sent
     global last_net_time
 
+    byte_snapshot = psutil.net_io_counters() # only read this ONCE, reading it multiple times later
+                                             # means every read misses a who knows how many bytes
     current_time = time.time()
     time_since_last = current_time - last_net_time
 
-    current_bytes_recv_since_last = psutil.net_io_counters().bytes_recv - last_net_bytes_recv
-    current_bytes_sent_since_last = psutil.net_io_counters().bytes_sent - last_net_bytes_sent
+    current_bytes_recv_since_last = byte_snapshot.bytes_recv - last_net_bytes_recv
+    current_bytes_sent_since_last = byte_snapshot.bytes_sent - last_net_bytes_sent
     
     # The current time and bytes will be the last time and bytes in the next call
-    last_net_bytes_recv = psutil.net_io_counters().bytes_recv
-    last_net_bytes_sent = psutil.net_io_counters().bytes_sent
+    last_net_bytes_recv = byte_snapshot.bytes_recv
+    last_net_bytes_sent = byte_snapshot.bytes_sent
     last_net_time = current_time
 
     down_bytes = (current_bytes_recv_since_last / time_since_last) / (1e3) # Get average download network activity in KB/s since last iteration
@@ -239,17 +318,15 @@ def get_network_metrics():
     print(f'Retrieved network metrics: Network Download ({down_bytes} KB/s), Network Upload ({up_bytes} KB/s)')
     return int(down_bytes), int(up_bytes)
 
-def get_percentage_metrics():
+def get_percentage_metrics(hw):
     # Use psutil for CPU % and RAM usage (convert bytes to GB)
-    # Use pynvml for GPU %
+    # Use HWiNFO64 shared memory (the hw dict) for GPU %
     cpu_percent = psutil.cpu_percent(interval=None) # Retrieve instantaneous CPU usage percentage
-    
-    try:
-        gpu_util = pynvml.nvmlDeviceGetUtilizationRates(gpu_handle) # Retrieve instantaneous GPU usage percentage
-        gpu_percent = gpu_util.gpu
-    except(pynvml.NVMLError) as e:
-        print(f"Couldn't get GPU usage: {e}")
+
+    if hw is None:
         gpu_percent = BLE_NO_DATA
+    else:
+        gpu_percent = hw["gpu_usage"]
 
     ram_usage_percent = psutil.virtual_memory().percent # Retrieve instantaneous RAM usage in percent
 
@@ -259,16 +336,16 @@ def get_percentage_metrics():
 def get_computer_details():
     # use platform to get system name
     # use cpuinfo to get CPU name 
-    # use pynvml to get GPU name
+    # use HWiNFO64 shared memory to get GPU name (from the GPU sensor's name)
 
     system_details = platform.node()
     cpu_details = cpuinfo.get_cpu_info()['brand_raw']
 
-    try:
-        gpu_details = pynvml.nvmlDeviceGetName(gpu_handle)
-    except Exception as e:
-        print(f"Couldn't get GPU name: {e}")
-        gpu_details = ""
+    hw = read_hwinfo_shared_memory() # Details are only sent once per connection, so one extra read here is fine
+    if hw is None:
+        gpu_details = "N/A"
+    else:
+        gpu_details = hw["gpu_name"]
 
     return system_details, cpu_details, gpu_details
      
@@ -299,15 +376,15 @@ Asynchronous BLE Main Loop
 '''
 async def run_ble_client():
     while True: # We want the script to run indefinitely, even between errors, to keep trying to find devices
-        # Step 1: Scan for the nRF52840
-        device = await bleak.BleakScanner.find_device_by_name(TARGET_DEVICE_NAME)
-        
-        if device == None:
-            print("Device not found.")
-            continue
-
-        # Step 2: Establish Connection
         try:
+            # Step 1: Scan for the nRF52840
+            device = await bleak.BleakScanner.find_device_by_name(TARGET_DEVICE_NAME)
+            
+            if device == None:
+                print("Device not found.")
+                continue
+
+            # Step 2: Establish Connection
             async with bleak.BleakClient(device) as client:
                 print("Connected!")
                 system_details, cpu_details, gpu_details = get_computer_details()
@@ -325,9 +402,10 @@ async def run_ble_client():
                 # Step 3: The infinite transmission loop
                 while True:
                     # Gather metrics
-                    scalar_data = get_scalar_metrics()
+                    hw = read_hwinfo_shared_memory() # Read HWiNFO once, so CPU and GPU values come from the same moment
+                    scalar_data = get_scalar_metrics(hw)
                     network_data = get_network_metrics()
-                    percent_data = get_percentage_metrics()
+                    percent_data = get_percentage_metrics(hw)
                     
                     # Pack metrics
                     scalar_bytes = pack_metrics_to_bytes("scalar", scalar_data)
@@ -341,8 +419,11 @@ async def run_ble_client():
                     await client.write_gatt_char(CHAR_UUID_NETWORK, network_bytes, response=False)
                     
                     # Send the metrics every 2 seconds so we don't overwhelm the BLE connection
-                    await asyncio.sleep(2)
-        except (BleakError, TimeoutError) as e: # if the connection attempt OR gatt writes fail
+                    await asyncio.sleep(1)
+        except IndexError as e:
+            print(f"Error reading HWinfo data: {e}")
+            continue # send N/A for now
+        except (BleakError, TimeoutError) as e: # connection error or GATT write error
             print(f"BLE connection lost: {e}")
             continue # try reconnecting
 
