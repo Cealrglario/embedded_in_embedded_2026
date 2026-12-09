@@ -376,15 +376,15 @@ Asynchronous BLE Main Loop
 '''
 async def run_ble_client():
     while True: # We want the script to run indefinitely, even between errors, to keep trying to find devices
-        # Step 1: Scan for the nRF52840
-        device = await bleak.BleakScanner.find_device_by_name(TARGET_DEVICE_NAME)
-        
-        if device == None:
-            print("Device not found.")
-            continue
-
-        # Step 2: Establish Connection
         try:
+            # Step 1: Scan for the nRF52840
+            device = await bleak.BleakScanner.find_device_by_name(TARGET_DEVICE_NAME)
+            
+            if device == None:
+                print("Device not found.")
+                continue
+
+            # Step 2: Establish Connection
             async with bleak.BleakClient(device) as client:
                 print("Connected!")
                 system_details, cpu_details, gpu_details = get_computer_details()
@@ -420,7 +420,10 @@ async def run_ble_client():
                     
                     # Send the metrics every 2 seconds so we don't overwhelm the BLE connection
                     await asyncio.sleep(1)
-        except (BleakError, TimeoutError) as e: # if the connection attempt OR gatt writes fail
+        except IndexError as e:
+            print(f"Error reading HWinfo data: {e}")
+            continue # send N/A for now
+        except (BleakError, TimeoutError) as e: # connection error or GATT write error
             print(f"BLE connection lost: {e}")
             continue # try reconnecting
 
