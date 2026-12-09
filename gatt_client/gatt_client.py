@@ -341,7 +341,7 @@ async def run_ble_client():
                     await client.write_gatt_char(CHAR_UUID_NETWORK, network_bytes, response=False)
                     
                     # Send the metrics every 2 seconds so we don't overwhelm the BLE connection
-                    await asyncio.sleep(2)
+                    await asyncio.sleep(1)
         except (BleakError, TimeoutError) as e: # if the connection attempt OR gatt writes fail
             print(f"BLE connection lost: {e}")
             continue # try reconnecting
