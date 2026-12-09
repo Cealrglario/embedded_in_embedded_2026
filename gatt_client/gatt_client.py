@@ -134,6 +134,27 @@ def read_hwinfo_shared_memory():
         '''
         reading_fmt = "<III128s128s16sdddd"
         unpack_size = struct.calcsize(reading_fmt)
+
+        # Sensor Element struct: 2x uint32 (8b), 2x char[128] (256b) = 264 bytes we know about
+        sensor_fmt = "<II128s128s"
+        sensor_unpack_size = struct.calcsize(sensor_fmt)
+
+        sensor_names = []  # sensor_names[N] will hold the name of sensor number N
+
+        for s in range(num_sensors):                                   
+            sensor_address = view + offset_sensors + (s * size_sensor) # go to sensor memory block, read each sensor
+            sensor_data = ctypes.string_at(sensor_address, size_sensor)
+
+            (sensor_id, sensor_inst, name_orig_bytes, name_user_bytes) = \
+                struct.unpack(sensor_fmt, sensor_data[:sensor_unpack_size]) # only unpack what the format describes
+
+            try:
+                sensor_name = name_orig_bytes.decode('utf-8', errors='ignore').split('\x00')[0]
+            except:
+                sensor_names.append("N/A")
+                continue
+
+            sensor_names.append(sensor_name)
         
         cpu_clock = BLE_NO_DATA # Currently represents the average of all core clocks within the CPU
         cpu_temp = BLE_NO_DATA
@@ -159,24 +180,34 @@ def read_hwinfo_shared_memory():
             except:
                 continue
 
-            # Filter for CPU clock, temperature and package power
-            if tReading == 1: # If reading is from a temperature sensor
-                print(f'TEMPERATURE LABEL FOUND: [{label_orig}]')
-                if label_orig in ["CPU Package", "CPU (Tctl/Tdie)"]: # CPU Package for Intel, CPU (Tctl/Tdie) for AMD
-                    cpu_temp = value
-            elif tReading == 5: # If reading is from a power draw sensor
-                print(f'POWER LABEL FOUND: [{label_orig}]')
-                if label_orig == "CPU Package Power":
-                    cpu_power = value
-            elif tReading == 6: # If reading is from a core clock sensor
-                print(f'CLOCK LABEL FOUND: [{label_orig}]')
-                cpu_clock = 0
+            parent_sensor = sensor_names[sensor_idx] # sensor that the readings are coming from 
 
-                # We want to display the average of the individual core clocks that we read
-                if ("P-core" in label_orig or "E-core" in label_orig) and "Clock" in label_orig and "Effective" not in label_orig:
-                    core_clocks.append(value)
-                    # if value > max_core_clock:
-                    #     max_core_clock = value
+            if ("CPU" in parent_sensor):
+                # Filter for CPU clock, temperature and package power
+                if tReading == 1: # If reading is from a temperature sensor
+                    print(f'TEMPERATURE LABEL FOUND: [{label_orig}]')
+                    if label_orig in ["CPU Package", "CPU (Tctl/Tdie)"]: # CPU Package for Intel, CPU (Tctl/Tdie) for AMD
+                        cpu_temp = value
+                elif tReading == 5: # If reading is from a power draw sensor
+                    print(f'POWER LABEL FOUND: [{label_orig}]')
+                    if label_orig == "CPU Package Power":
+                        cpu_power = value
+                elif tReading == 6: # If reading is from a core clock sensor
+                    print(f'CLOCK LABEL FOUND: [{label_orig}]')
+                    cpu_clock = 0 # DO NOT MOVE THIS LINE, or you'll get a divide by zero later
+
+                    # We want to display the average of the individual core clocks that we read
+                    if ("P-core" in label_orig or "E-core" in label_orig) and "Clock" in label_orig and "Effective" not in label_orig:
+                        # Intel E-core and P-core CPU
+                        core_clocks.append(value)
+                        # if value > max_core_clock:
+                        #     max_core_clock = value
+
+                    elif ("Core" in label_orig and "Clock" in label_orig and "Effective" not in label_orig):
+                        # Any other CPU (as far as I know so far, reports will be needed for CPUs not reporting)
+                        core_clocks.append(value)
+            else:
+                continue
 
     finally:
         # Always release the shared memory, however we leave the try block
@@ -190,6 +221,7 @@ def read_hwinfo_shared_memory():
         cpu_clock = cpu_clock / len(core_clocks) # Get average core clock
     except Exception as e:
         print(f"Error during core clock calculation: {e}")
+        cpu_clock = BLE_NO_DATA
 
     return cpu_clock, cpu_temp, cpu_power
 
