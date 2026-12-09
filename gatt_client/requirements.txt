@@ -12,6 +12,4 @@ psutil
 # CPU brand name  ->  imported as "cpuinfo"
 py-cpuinfo
 
-# NVIDIA GPU metrics (NVML)  ->  imported as "pynvml"
-# (replaces the deprecated "pynvml" package from PyPI)
-nvidia-ml-py
+# NOTE: GPU name, temperature and usage come from HWiNFO64's shared memory (no extra package needed)
