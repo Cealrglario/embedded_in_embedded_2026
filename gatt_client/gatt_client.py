@@ -294,20 +294,22 @@ def get_scalar_metrics(hw):
 
 def get_network_metrics():
     # Use psutil.net_io_counters() to get bytes sent/recv
-    # Convert to bits
+    # Convert to bytes
     global last_net_bytes_recv
     global last_net_bytes_sent
     global last_net_time
 
+    byte_snapshot = psutil.net_io_counters() # only read this ONCE, reading it multiple times later
+                                             # means every read misses a who knows how many bytes
     current_time = time.time()
     time_since_last = current_time - last_net_time
 
-    current_bytes_recv_since_last = psutil.net_io_counters().bytes_recv - last_net_bytes_recv
-    current_bytes_sent_since_last = psutil.net_io_counters().bytes_sent - last_net_bytes_sent
+    current_bytes_recv_since_last = byte_snapshot.bytes_recv - last_net_bytes_recv
+    current_bytes_sent_since_last = byte_snapshot.bytes_sent - last_net_bytes_sent
     
     # The current time and bytes will be the last time and bytes in the next call
-    last_net_bytes_recv = psutil.net_io_counters().bytes_recv
-    last_net_bytes_sent = psutil.net_io_counters().bytes_sent
+    last_net_bytes_recv = byte_snapshot.bytes_recv
+    last_net_bytes_sent = byte_snapshot.bytes_sent
     last_net_time = current_time
 
     down_bytes = (current_bytes_recv_since_last / time_since_last) / (1e3) # Get average download network activity in KB/s since last iteration
