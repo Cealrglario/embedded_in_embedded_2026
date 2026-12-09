@@ -300,7 +300,7 @@ def get_computer_details():
         gpu_details = pynvml.nvmlDeviceGetName(gpu_handle)
     except Exception as e:
         print(f"Couldn't get GPU name: {e}")
-        gpu_details = ""
+        gpu_details = "Non-NVIDIA GPU"
 
     return system_details, cpu_details, gpu_details
      
