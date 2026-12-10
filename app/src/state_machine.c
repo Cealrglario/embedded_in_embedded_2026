@@ -595,6 +595,7 @@ static void waiting_for_connection_on_state_entry(void* o) {
     // Waiting message
     lv_obj_t* waiting_label = lv_label_create(waiting_container);
     lv_label_set_text(waiting_label, "Waiting to connect...");
+    lv_obj_set_style_text_font(waiting_label, &lv_font_montserrat_24, 0);
 }
 
 static enum smf_state_result waiting_for_connection_on_state_run(void* o) {
