@@ -18,6 +18,7 @@ static enum smf_state_result main_menu_on_state_run(void* o);
 static void performance_metrics_on_state_entry(void* o);
 static enum smf_state_result performance_metrics_on_state_run(void* o);
 static void perf_metrics_update_labels(void);
+static lv_obj_t* create_card(lv_obj_t* parent);
 
 // Computer details page
 static void computer_details_on_state_entry(void* o);
@@ -238,13 +239,24 @@ static enum smf_state_result main_menu_on_state_run(void* o) {
 /**
  * Performance metrics states
  */
+
+// Creates an empty card that is as wide as its parent and as tall as its contents.
+// Any styling added here applies to every card.
+static lv_obj_t* create_card(lv_obj_t* parent) {
+    lv_obj_t* card = lv_obj_create(parent);
+    lv_obj_set_size(card, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN); // Stack the card's contents top-to-bottom
+    return card;
+}
+
 static void performance_metrics_on_state_entry(void* o) {
     // Clear any existing screen contents to display the new menu
     lv_obj_clean(screen);
 
-    lv_obj_t* column = lv_obj_create(screen);         
+    // Full-screen column that holds the cards. It scrolls when the cards are taller than the screen.
+    lv_obj_t* column = lv_obj_create(screen);
     lv_obj_set_size(column, lv_pct(100), lv_pct(100));
-    lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);           
+    lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
 
     // FLEX LAYOUTS should be used to organize UI widgets/elements, not hard-coded coordinates
 
@@ -260,69 +272,74 @@ static void performance_metrics_on_state_entry(void* o) {
      * These metrics will be "fed" to the visual LVGL components to display metrics on our LCD.
      */
 
-    /**
-     * Top container initialization (scalar metrics)
-     */
-
-    lv_obj_t* perf_top_container = lv_obj_create(column);
-    lv_obj_set_size(perf_top_container, lv_pct(100), LV_SIZE_CONTENT); // LV_SIZE_CONTENT resizes as needed
-    lv_obj_set_flex_flow(perf_top_container, LV_FLEX_FLOW_ROW_WRAP); // Display objects neatly side-by-side with flex
-    lv_obj_set_flex_align(perf_top_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
-        LV_FLEX_ALIGN_CENTER);
-
-    // Create labels, add to our static metrics struct so that we can update them with new data (via bluetooth) later.
-    // These labels should be children of the container so they are contained within them.
-    perf_metrics_ui.label_cpu_clock = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_cpu_clock, "CPU Clock: N/A"); 
-
-    perf_metrics_ui.label_cpu_power = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_cpu_power, "CPU Power: N/A");
-
-    perf_metrics_ui.label_cpu_temp = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_cpu_temp, "CPU Temp: N/A");
-    
-    perf_metrics_ui.label_gpu_temp = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_gpu_temp, "GPU Temp: N/A");
-
-    perf_metrics_ui.label_net_download = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_net_download, "Net Down: N/A");
-
-    perf_metrics_ui.label_net_upload = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_net_upload, "Net Up: N/A");
+    // Create labels and bars, add to our static metrics struct so that we can update them with new data (via bluetooth) later.
+    // Each one is a child of its card, and appears in the card in the order it is created.
 
     /**
-     * Bottom container initialization (percentage-based metrics)
+     * CPU card
      */
 
-    lv_obj_t* perf_bottom_container = lv_obj_create(column);
-    lv_obj_set_size(perf_bottom_container, lv_pct(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(perf_bottom_container, LV_FLEX_FLOW_COLUMN); // Display bars nearly top-to-bottom in a vertical stack
-    lv_obj_set_flex_align(perf_bottom_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
-         LV_FLEX_ALIGN_CENTER);
+    lv_obj_t* cpu_card = create_card(column);
 
-    perf_metrics_ui.cpu_usage_title = lv_label_create(perf_bottom_container);
+    perf_metrics_ui.cpu_usage_title = lv_label_create(cpu_card);
     lv_label_set_text(perf_metrics_ui.cpu_usage_title, "CPU Usage: N/A");
 
     // Dynamic CPU usage percentage bar (store in static struct for future updates)
-    perf_metrics_ui.bar_cpu_usage = lv_bar_create(perf_bottom_container);
-    lv_obj_set_size(perf_metrics_ui.bar_cpu_usage, lv_pct(90), 20);
+    perf_metrics_ui.bar_cpu_usage = lv_bar_create(cpu_card);
+    lv_obj_set_size(perf_metrics_ui.bar_cpu_usage, lv_pct(100), 20);
     lv_bar_set_range(perf_metrics_ui.bar_cpu_usage, 0, 100);
 
-    perf_metrics_ui.gpu_usage_title = lv_label_create(perf_bottom_container);
+    perf_metrics_ui.label_cpu_temp = lv_label_create(cpu_card);
+    lv_label_set_text(perf_metrics_ui.label_cpu_temp, "CPU Temp: N/A");
+
+    perf_metrics_ui.label_cpu_power = lv_label_create(cpu_card);
+    lv_label_set_text(perf_metrics_ui.label_cpu_power, "CPU Power: N/A");
+
+    perf_metrics_ui.label_cpu_clock = lv_label_create(cpu_card);
+    lv_label_set_text(perf_metrics_ui.label_cpu_clock, "CPU Clock: N/A");
+
+    /**
+     * GPU card
+     */
+
+    lv_obj_t* gpu_card = create_card(column);
+
+    perf_metrics_ui.gpu_usage_title = lv_label_create(gpu_card);
     lv_label_set_text(perf_metrics_ui.gpu_usage_title, "GPU Usage: N/A");
 
     // Dynamic GPU usage percentage bar (store in static struct for future updates)
-    perf_metrics_ui.bar_gpu_usage = lv_bar_create(perf_bottom_container);
-    lv_obj_set_size(perf_metrics_ui.bar_gpu_usage, lv_pct(90), 20);
+    perf_metrics_ui.bar_gpu_usage = lv_bar_create(gpu_card);
+    lv_obj_set_size(perf_metrics_ui.bar_gpu_usage, lv_pct(100), 20);
     lv_bar_set_range(perf_metrics_ui.bar_gpu_usage, 0, 100);
 
-    perf_metrics_ui.ram_usage_title = lv_label_create(perf_bottom_container);
-    lv_label_set_text(perf_metrics_ui.ram_usage_title, "RAM Usage: N/A");         
+    perf_metrics_ui.label_gpu_temp = lv_label_create(gpu_card);
+    lv_label_set_text(perf_metrics_ui.label_gpu_temp, "GPU Temp: N/A");
+
+    /**
+     * RAM card
+     */
+
+    lv_obj_t* ram_card = create_card(column);
+
+    perf_metrics_ui.ram_usage_title = lv_label_create(ram_card);
+    lv_label_set_text(perf_metrics_ui.ram_usage_title, "RAM Usage: N/A");
 
     // Dynamic RAM usage percentage bar (store in static struct for future updates)
-    perf_metrics_ui.bar_ram_usage = lv_bar_create(perf_bottom_container);
-    lv_obj_set_size(perf_metrics_ui.bar_ram_usage, lv_pct(90), 20);
+    perf_metrics_ui.bar_ram_usage = lv_bar_create(ram_card);
+    lv_obj_set_size(perf_metrics_ui.bar_ram_usage, lv_pct(100), 20);
     lv_bar_set_range(perf_metrics_ui.bar_ram_usage, 0, 100);
+
+    /**
+     * Network card
+     */
+
+    lv_obj_t* network_card = create_card(column);
+
+    perf_metrics_ui.label_net_download = lv_label_create(network_card);
+    lv_label_set_text(perf_metrics_ui.label_net_download, "Net Down: N/A");
+
+    perf_metrics_ui.label_net_upload = lv_label_create(network_card);
+    lv_label_set_text(perf_metrics_ui.label_net_upload, "Net Up: N/A");
 
     // Show whatever data we already have instead of waiting for the next BLE write
     perf_metrics_update_labels();
