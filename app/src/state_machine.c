@@ -242,6 +242,10 @@ static void performance_metrics_on_state_entry(void* o) {
     // Clear any existing screen contents to display the new menu
     lv_obj_clean(screen);
 
+    lv_obj_t* column = lv_obj_create(screen);         
+    lv_obj_set_size(column, lv_pct(100), lv_pct(100));
+    lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);           
+
     // FLEX LAYOUTS should be used to organize UI widgets/elements, not hard-coded coordinates
 
     // Declare and initialize UI components here (when they're actually needed) so that RAM isn't wasted storing unused variables.
@@ -260,14 +264,11 @@ static void performance_metrics_on_state_entry(void* o) {
      * Top container initialization (scalar metrics)
      */
 
-    lv_obj_t* perf_top_container = lv_obj_create(screen);
-    lv_obj_set_size(perf_top_container, lv_pct(100), lv_pct(50));
+    lv_obj_t* perf_top_container = lv_obj_create(column);
+    lv_obj_set_size(perf_top_container, lv_pct(100), LV_SIZE_CONTENT); // LV_SIZE_CONTENT resizes as needed
     lv_obj_set_flex_flow(perf_top_container, LV_FLEX_FLOW_ROW_WRAP); // Display objects neatly side-by-side with flex
     lv_obj_set_flex_align(perf_top_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
         LV_FLEX_ALIGN_CENTER);
-
-    // Anchor this to the TOP of the screen so it actually appears on top
-    lv_obj_align(perf_top_container, LV_ALIGN_TOP_MID, 0, 0);
 
     // Create labels, add to our static metrics struct so that we can update them with new data (via bluetooth) later.
     // These labels should be children of the container so they are contained within them.
@@ -293,14 +294,11 @@ static void performance_metrics_on_state_entry(void* o) {
      * Bottom container initialization (percentage-based metrics)
      */
 
-    lv_obj_t* perf_bottom_container = lv_obj_create(screen);
-    lv_obj_set_size(perf_bottom_container, lv_pct(100), lv_pct(50));
+    lv_obj_t* perf_bottom_container = lv_obj_create(column);
+    lv_obj_set_size(perf_bottom_container, lv_pct(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(perf_bottom_container, LV_FLEX_FLOW_COLUMN); // Display bars nearly top-to-bottom in a vertical stack
     lv_obj_set_flex_align(perf_bottom_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
          LV_FLEX_ALIGN_CENTER);
-
-    // Anchor this to the BOTTOM of the screen so it actually appears on the bottom
-    lv_obj_align(perf_bottom_container, LV_ALIGN_BOTTOM_MID, 0, 0);
 
     perf_metrics_ui.cpu_usage_title = lv_label_create(perf_bottom_container);
     lv_label_set_text(perf_metrics_ui.cpu_usage_title, "CPU Usage: N/A");
