@@ -394,7 +394,6 @@ async def run_ble_client():
                 cpu_details_bytes = pack_metrics_to_bytes("details", cpu_details)
                 gpu_details_bytes = pack_metrics_to_bytes("details", gpu_details)
 
-                # We only want to send computer details to the server one time per connection
                 await client.write_gatt_char(CHAR_UUID_SYSTEM_DETAILS, system_details_bytes, response=False)
                 await client.write_gatt_char(CHAR_UUID_CPU_DETAILS, cpu_details_bytes, response=False)
                 await client.write_gatt_char(CHAR_UUID_GPU_DETAILS, gpu_details_bytes, response=False)
@@ -403,6 +402,7 @@ async def run_ble_client():
                 while True:
                     # Gather metrics
                     hw = read_hwinfo_shared_memory() # Read HWiNFO once, so CPU and GPU values come from the same moment
+                    
                     scalar_data = get_scalar_metrics(hw)
                     network_data = get_network_metrics()
                     percent_data = get_percentage_metrics(hw)
@@ -417,8 +417,18 @@ async def run_ble_client():
                     await client.write_gatt_char(CHAR_UUID_SCALAR, scalar_bytes, response=False)
                     await client.write_gatt_char(CHAR_UUID_PERCENT, percent_bytes, response=False)
                     await client.write_gatt_char(CHAR_UUID_NETWORK, network_bytes, response=False)
-                    
-                    # Send the metrics every 2 seconds so we don't overwhelm the BLE connection
+
+                    # Re-send the GPU name whenever it changes (HWiNFO opened late, or a different GPU was chosen)
+                    if (hw and gpu_details != hw["gpu_name"]):
+                        gpu_details = hw["gpu_name"]
+                        gpu_details_bytes = pack_metrics_to_bytes("details", gpu_details)
+                        await client.write_gatt_char(CHAR_UUID_GPU_DETAILS, gpu_details_bytes, response=False)
+                    elif (not hw and gpu_details != "N/A"): # If HWinfo closes again
+                        gpu_details = "N/A"
+                        gpu_details_bytes = pack_metrics_to_bytes("details", gpu_details)
+                        await client.write_gatt_char(CHAR_UUID_GPU_DETAILS, gpu_details_bytes, response=False)
+                        
+                    # Send the metrics every second so we don't overwhelm the BLE connection
                     await asyncio.sleep(1)
         except IndexError as e:
             print(f"Error reading HWinfo data: {e}")
