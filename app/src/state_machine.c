@@ -121,7 +121,7 @@ typedef struct {
     lv_obj_t* label_net_upload;
     lv_obj_t* label_net_download;
     
-    // Percentage-range metrics (bottom container)
+    // Usage metrics (percentages, plus RAM in MB)
     lv_obj_t* bar_cpu_usage;
     lv_obj_t* label_cpu_usage;
     lv_obj_t* bar_gpu_usage;
@@ -546,7 +546,7 @@ static void perf_metrics_update_labels(void) {
         lv_label_set_text(perf_metrics_ui.label_net_upload, "N/A");
     }
 
-    // Process percentage metrics
+    // Process usage metrics
     char cpu_usage_text[METRIC_MAX_LENGTH];
     char gpu_usage_text[METRIC_MAX_LENGTH];
     char ram_usage_text[METRIC_MAX_LENGTH];

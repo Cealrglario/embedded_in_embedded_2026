@@ -134,7 +134,7 @@ BT_GATT_SERVICE_DEFINE(
         &ble_network_scalar_metrics_characteristic_data // Address where we want data stored for this characteristic
         ),
 
-    // FOR CPU, GPU AND RAM PERCENTAGE METRICS
+    // FOR CPU, GPU AND RAM USAGE METRICS
     BT_GATT_CHARACTERISTIC(
         &ble_cpu_gpu_ram_usage_metrics_characteristic_uuid.uuid, // Setting the characteristic UUID
         BT_GATT_CHRC_WRITE_WITHOUT_RESP, // A connected GATT client can write to this characteristic, and we don't need to reply with an ack
@@ -259,7 +259,7 @@ static ssize_t ble_cpu_gpu_ram_usage_metrics_write_cb(struct bt_conn* conn, cons
     // Since each incoming metric is packed in its own uint32_t with no need to consider padding, we can simply write all incoming bytes
     // directly into attr->user_data with one line of code which will store each metric into each struct attribute in Little-Endian order (LSB first)
     memcpy(attr->user_data, buf, len);
-    printk("Received CPU, GPU and RAM percentage metrics and RAM MB usage from GATT client.\n");
+    printk("Received CPU, GPU and RAM usage metrics from GATT client.\n");
 
     // Indicate to LVGL that new data is available to process
     new_data = true;

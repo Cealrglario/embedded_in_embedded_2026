@@ -319,7 +319,7 @@ def get_network_metrics():
     return int(down_bytes), int(up_bytes)
 
 def get_usage_metrics(hw):
-    # Use psutil for CPU % and RAM usage (convert bytes to GB)
+    # Use psutil for CPU % and RAM usage (convert bytes to MB)
     # Use HWiNFO64 shared memory (the hw dict) for GPU %
     cpu_percent = psutil.cpu_percent(interval=None) # Retrieve instantaneous CPU usage percentage
 
@@ -333,7 +333,7 @@ def get_usage_metrics(hw):
     ram_usage_percent = ram_info.percent # Retrieve instantaneous RAM usage in percent
     ram_usage_mb = ram_info.used / (1024 * 1024) # Retrieve instantaneous RAM usage in *bytes*, convert to mb
 
-    print(f'Received percentage metrics: CPU Percent ({cpu_percent}%), GPU Percent ({gpu_percent}%), RAM Percent ({ram_usage_percent}%), RAM Usage ({ram_usage_mb} MB)')
+    print(f'Received usage metrics: CPU Percent ({cpu_percent}%), GPU Percent ({gpu_percent}%), RAM Percent ({ram_usage_percent}%), RAM Usage ({ram_usage_mb} MB)')
     return int(cpu_percent), int(gpu_percent), int(ram_usage_percent), int(ram_usage_mb)
 
 def get_computer_details():
