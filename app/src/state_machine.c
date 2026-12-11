@@ -40,6 +40,11 @@ static enum smf_state_result reset_on_state_run(void* o);
 // Button press menu transition callback
 void lv_change_menu_cb(lv_event_t* event);
 
+// LVGL style "template"
+static lv_style_t style_card;
+static lv_style_t style_bar_fill;
+static void ui_styles_init(void);
+
 /**
  * Typedefs
  */
@@ -146,7 +151,30 @@ static enum ui_state_machine_states computer_details_state = COMPUTER_DETAILS;
 // When we last tried to start advertising. Starts one retry period in the past so the first attempt happens immediately.
 static uint32_t last_advertising_attempt_ms = (uint32_t)-ADVERTISING_RETRY_MS;
 
+static void ui_styles_init(void) {
+    static bool initialized = false; // needs to survive between calls, static
+
+    // We need to be careful not to initialize over and over or else memory is wasted
+    if (initialized) {
+        return;
+    }
+
+    lv_style_init(&style_card);
+    lv_style_set_bg_color(&style_card, lv_color_hex(0x2B2E34));
+    lv_style_set_radius(&style_card, 10);        // corner roundness, in pixels
+    lv_style_set_border_width(&style_card, 0);   // remove the default theme border
+    lv_style_set_pad_all(&style_card, 10);       // inner padding on all 4 sides
+
+    // Fill colour of every percentage bar (applied to the bar's INDICATOR part, not its track)
+    lv_style_init(&style_bar_fill);
+    lv_style_set_bg_color(&style_bar_fill, lv_color_hex(DARK_BLUE));
+
+    initialized = true;
+}
+
 void state_machine_init() {
+    // Initialize the UI style card
+    ui_styles_init();
     // Set initial state to be the "initializing" screen (this also runs its entry function)
     smf_set_initial(SMF_CTX(&ui_state_object), &ui_states[INIT_ADVERTISING]);
 }
@@ -190,6 +218,7 @@ static void main_menu_on_state_entry(void* o) {
     // }
 
     lv_obj_t* button_container = lv_obj_create(screen);
+    lv_obj_remove_style_all(button_container); // need to do this for dark bg
     lv_obj_set_size(button_container, lv_pct(100), lv_pct(100));
     lv_obj_set_flex_flow(button_container, LV_FLEX_FLOW_COLUMN); // Display objects neatly top-to-bottom with flex
     lv_obj_set_flex_align(button_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
@@ -202,6 +231,8 @@ static void main_menu_on_state_entry(void* o) {
     lv_obj_t* perf_metrics_button = lv_button_create(button_container);
     lv_obj_t* perf_metrics_text = lv_label_create(perf_metrics_button); // add the button text
     lv_label_set_text(perf_metrics_text, "Performance Metrics");
+    lv_obj_set_style_bg_color(perf_metrics_button, lv_color_hex(DARK_BLUE), 0);
+    lv_obj_set_style_text_font(perf_metrics_button, &lv_font_montserrat_24, 0);
     
     // Data to send to the menu change callback when the button is clicked
     lv_obj_t* perf_state = lv_data_obj_create_alloc_assign(perf_metrics_button, &perf_metrics_state, sizeof(perf_metrics_state));
@@ -213,6 +244,8 @@ static void main_menu_on_state_entry(void* o) {
     lv_obj_t* computer_details_button = lv_button_create(button_container);
     lv_obj_t* computer_details_text = lv_label_create(computer_details_button); // add the button text
     lv_label_set_text(computer_details_text, "Computer Details");
+    lv_obj_set_style_bg_color(computer_details_button, lv_color_hex(DARK_BLUE), 0);
+    lv_obj_set_style_text_font(computer_details_button, &lv_font_montserrat_24, 0);
 
     // Data to send to the menu change callback when the button is clicked
     lv_obj_t* details_state = lv_data_obj_create_alloc_assign(computer_details_button, &computer_details_state, sizeof(computer_details_state));
@@ -244,6 +277,7 @@ static enum smf_state_result main_menu_on_state_run(void* o) {
 // Any styling added here applies to every card.
 static lv_obj_t* create_card(lv_obj_t* parent) {
     lv_obj_t* card = lv_obj_create(parent);
+    lv_obj_add_style(card, &style_card, 0);
     lv_obj_set_size(card, lv_pct(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN); // Stack the card's contents top-to-bottom
     return card;
@@ -255,7 +289,10 @@ static void performance_metrics_on_state_entry(void* o) {
 
     // Full-screen column that holds the cards. It scrolls when the cards are taller than the screen.
     lv_obj_t* column = lv_obj_create(screen);
-    lv_obj_set_size(column, lv_pct(100), lv_pct(100));
+    lv_obj_remove_style_all(column); // wipe the slate first
+    lv_obj_set_size(column, lv_pct(100), lv_pct(100)); 
+    lv_obj_set_style_pad_all(column, 16, 0);
+    lv_obj_set_style_pad_row(column, 16, 0);
     lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
 
     // FLEX LAYOUTS should be used to organize UI widgets/elements, not hard-coded coordinates
@@ -288,6 +325,7 @@ static void performance_metrics_on_state_entry(void* o) {
     perf_metrics_ui.bar_cpu_usage = lv_bar_create(cpu_card);
     lv_obj_set_size(perf_metrics_ui.bar_cpu_usage, lv_pct(100), 20);
     lv_bar_set_range(perf_metrics_ui.bar_cpu_usage, 0, 100);
+    lv_obj_add_style(perf_metrics_ui.bar_cpu_usage, &style_bar_fill, LV_PART_INDICATOR);
 
     perf_metrics_ui.label_cpu_temp = lv_label_create(cpu_card);
     lv_label_set_text(perf_metrics_ui.label_cpu_temp, "CPU Temp: N/A");
@@ -311,6 +349,7 @@ static void performance_metrics_on_state_entry(void* o) {
     perf_metrics_ui.bar_gpu_usage = lv_bar_create(gpu_card);
     lv_obj_set_size(perf_metrics_ui.bar_gpu_usage, lv_pct(100), 20);
     lv_bar_set_range(perf_metrics_ui.bar_gpu_usage, 0, 100);
+    lv_obj_add_style(perf_metrics_ui.bar_gpu_usage, &style_bar_fill, LV_PART_INDICATOR);
 
     perf_metrics_ui.label_gpu_temp = lv_label_create(gpu_card);
     lv_label_set_text(perf_metrics_ui.label_gpu_temp, "GPU Temp: N/A");
@@ -328,6 +367,7 @@ static void performance_metrics_on_state_entry(void* o) {
     perf_metrics_ui.bar_ram_usage = lv_bar_create(ram_card);
     lv_obj_set_size(perf_metrics_ui.bar_ram_usage, lv_pct(100), 20);
     lv_bar_set_range(perf_metrics_ui.bar_ram_usage, 0, 100);
+    lv_obj_add_style(perf_metrics_ui.bar_ram_usage, &style_bar_fill, LV_PART_INDICATOR);
 
     /**
      * Network card
@@ -478,6 +518,7 @@ static void computer_details_on_state_entry(void* o) {
      */
 
     lv_obj_t* details_container = lv_obj_create(screen);
+    lv_obj_remove_style_all(details_container);
     lv_obj_set_size(details_container, lv_pct(100), lv_pct(100));
     lv_obj_set_flex_flow(details_container, LV_FLEX_FLOW_COLUMN); // Display objects neatly side-by-side with flex
     lv_obj_set_flex_align(details_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
@@ -598,6 +639,7 @@ static void waiting_for_connection_on_state_entry(void* o) {
 
     // Full-screen container that stacks the spinner and message top-to-bottom
     lv_obj_t* waiting_container = lv_obj_create(screen);
+    lv_obj_remove_style_all(waiting_container);
     lv_obj_set_size(waiting_container, lv_pct(100), lv_pct(100));
     lv_obj_set_flex_flow(waiting_container, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(waiting_container, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
@@ -606,6 +648,7 @@ static void waiting_for_connection_on_state_entry(void* o) {
     // Loading spinner (LVGL animates this during lv_timer_handler)
     lv_obj_t* waiting_spinner = lv_spinner_create(waiting_container);
     lv_obj_set_size(waiting_spinner, 60, 60);
+    lv_obj_set_style_arc_color(waiting_spinner, lv_color_hex(DARK_BLUE), LV_PART_INDICATOR); // the moving arc
 
     // Waiting message
     lv_obj_t* waiting_label = lv_label_create(waiting_container);

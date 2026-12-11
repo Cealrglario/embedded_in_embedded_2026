@@ -36,5 +36,6 @@ int state_machine_run();
 #define SW0_NODE DT_ALIAS(sw0) // device tree identifier for button 0 (physical button 1)
 #define METRIC_MAX_LENGTH 64
 #define ADVERTISING_RETRY_MS 1000 // Time to wait before trying to start advertising again after a failure
+#define DARK_BLUE 0x233e9e
 
 #endif  
