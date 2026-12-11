@@ -20,6 +20,7 @@ static enum smf_state_result performance_metrics_on_state_run(void* o);
 static void perf_metrics_update_labels(void);
 static lv_obj_t* create_card(lv_obj_t* parent);
 static lv_obj_t* create_bar(lv_obj_t* parent);
+static lv_obj_t* create_header_row(lv_obj_t* parent, const char* title);
 
 // Computer details page
 static void computer_details_on_state_entry(void* o);
@@ -118,11 +119,11 @@ typedef struct {
     
     // Percentage-range metrics (bottom container)
     lv_obj_t* bar_cpu_usage;
-    lv_obj_t* cpu_usage_title;
+    lv_obj_t* label_cpu_usage;
     lv_obj_t* bar_gpu_usage;
-    lv_obj_t* gpu_usage_title;
+    lv_obj_t* label_gpu_usage;
     lv_obj_t* bar_ram_usage;
-    lv_obj_t* ram_usage_title;
+    lv_obj_t* label_ram_usage;
 } perf_metrics_ui_t;
 
 typedef struct {
@@ -314,6 +315,28 @@ static lv_obj_t* create_bar(lv_obj_t* parent) {
     return bar;
 }
 
+// Creates the top line of a card: title on the far left, value on the far right.
+// Only the value label is returned, since the title never changes after creation.
+static lv_obj_t* create_header_row(lv_obj_t* parent, const char* title) {
+    // Invisible row container, it only exists to lay out its two children side-by-side
+    lv_obj_t* row = lv_obj_create(parent);
+    lv_obj_remove_style_all(row); // no bg, border, padding from the theme
+    lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    // main axis: push children to opposite ends, cross axis: line up their vertical middles
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t* title_label = lv_label_create(row);
+    lv_label_set_text(title_label, title); // LVGL copies the string, so title doesn't need to outlive this call
+    lv_obj_add_style(title_label, &style_title, 0);
+
+    lv_obj_t* value_label = lv_label_create(row);
+    lv_label_set_text(value_label, "N/A");
+    lv_obj_add_style(value_label, &style_value, 0);
+
+    return value_label;
+}
+
 static void performance_metrics_on_state_entry(void* o) {
     // Clear any existing screen contents to display the new menu
     lv_obj_clean(screen);
@@ -349,9 +372,7 @@ static void performance_metrics_on_state_entry(void* o) {
 
     lv_obj_t* cpu_card = create_card(column);
 
-    perf_metrics_ui.cpu_usage_title = lv_label_create(cpu_card);
-    lv_label_set_text(perf_metrics_ui.cpu_usage_title, "CPU Usage: N/A");
-    lv_obj_add_style(perf_metrics_ui.cpu_usage_title, &style_title, 0);
+    perf_metrics_ui.label_cpu_usage = create_header_row(cpu_card, "CPU");
 
     // Dynamic CPU usage percentage bar (store in static struct for future updates)
     perf_metrics_ui.bar_cpu_usage = create_bar(cpu_card);
@@ -371,8 +392,7 @@ static void performance_metrics_on_state_entry(void* o) {
 
     lv_obj_t* gpu_card = create_card(column);
 
-    perf_metrics_ui.gpu_usage_title = lv_label_create(gpu_card);
-    lv_label_set_text(perf_metrics_ui.gpu_usage_title, "GPU Usage: N/A");
+    perf_metrics_ui.label_gpu_usage = create_header_row(gpu_card, "GPU");
 
     // Dynamic GPU usage percentage bar (store in static struct for future updates)
     perf_metrics_ui.bar_gpu_usage = create_bar(gpu_card);
@@ -386,8 +406,7 @@ static void performance_metrics_on_state_entry(void* o) {
 
     lv_obj_t* ram_card = create_card(column);
 
-    perf_metrics_ui.ram_usage_title = lv_label_create(ram_card);
-    lv_label_set_text(perf_metrics_ui.ram_usage_title, "RAM Usage: N/A");
+    perf_metrics_ui.label_ram_usage = create_header_row(ram_card, "RAM");
 
     // Dynamic RAM usage percentage bar (store in static struct for future updates)
     perf_metrics_ui.bar_ram_usage = create_bar(ram_card);
@@ -472,32 +491,32 @@ static void perf_metrics_update_labels(void) {
     char ram_usage_text[METRIC_MAX_LENGTH];
 
     if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent != BLE_NO_DATA) {
-        snprintf(cpu_usage_text, sizeof(cpu_usage_text), "CPU Usage: %u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent);
-        lv_label_set_text(perf_metrics_ui.cpu_usage_title, cpu_usage_text);
+        snprintf(cpu_usage_text, sizeof(cpu_usage_text), "%u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent);
+        lv_label_set_text(perf_metrics_ui.label_cpu_usage, cpu_usage_text);
         lv_bar_set_value(perf_metrics_ui.bar_cpu_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent, LV_ANIM_ON);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.cpu_usage_title, "CPU Usage: N/A");
+        lv_label_set_text(perf_metrics_ui.label_cpu_usage, "N/A");
         lv_bar_set_value(perf_metrics_ui.bar_cpu_usage, 0, LV_ANIM_ON);
     }
 
     if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent != BLE_NO_DATA) {
-        snprintf(gpu_usage_text, sizeof(gpu_usage_text), "GPU Usage: %u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent);
-        lv_label_set_text(perf_metrics_ui.gpu_usage_title, gpu_usage_text);
+        snprintf(gpu_usage_text, sizeof(gpu_usage_text), "%u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent);
+        lv_label_set_text(perf_metrics_ui.label_gpu_usage, gpu_usage_text);
         lv_bar_set_value(perf_metrics_ui.bar_gpu_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent, LV_ANIM_ON);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.gpu_usage_title, "GPU Usage: N/A");
+        lv_label_set_text(perf_metrics_ui.label_gpu_usage, "N/A");
         lv_bar_set_value(perf_metrics_ui.bar_gpu_usage, 0, LV_ANIM_ON);
     }
 
     if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent != BLE_NO_DATA) {
-        snprintf(ram_usage_text, sizeof(ram_usage_text), "RAM Usage: %u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent);
-        lv_label_set_text(perf_metrics_ui.ram_usage_title, ram_usage_text);
+        snprintf(ram_usage_text, sizeof(ram_usage_text), "%u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent);
+        lv_label_set_text(perf_metrics_ui.label_ram_usage, ram_usage_text);
         lv_bar_set_value(perf_metrics_ui.bar_ram_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent, LV_ANIM_ON);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.ram_usage_title, "RAM Usage: N/A");
+        lv_label_set_text(perf_metrics_ui.label_ram_usage, "N/A");
         lv_bar_set_value(perf_metrics_ui.bar_ram_usage, 0, LV_ANIM_ON);
     }
 }
