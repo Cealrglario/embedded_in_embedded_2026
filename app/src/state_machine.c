@@ -128,6 +128,7 @@ typedef struct {
     lv_obj_t* label_gpu_usage;
     lv_obj_t* bar_ram_usage;
     lv_obj_t* label_ram_usage;
+    lv_obj_t* label_ram_mb;
 } perf_metrics_ui_t;
 
 typedef struct {
@@ -469,6 +470,8 @@ static void performance_metrics_on_state_entry(void* o) {
 
     // Dynamic RAM usage percentage bar (store in static struct for future updates)
     perf_metrics_ui.bar_ram_usage = create_bar(ram_card);
+    lv_obj_t* ram_stats_row = create_layout_row(ram_card);
+    perf_metrics_ui.label_ram_mb = create_stat(ram_stats_row, "MB");
 
     /**
      * Network card
@@ -547,6 +550,7 @@ static void perf_metrics_update_labels(void) {
     char cpu_usage_text[METRIC_MAX_LENGTH];
     char gpu_usage_text[METRIC_MAX_LENGTH];
     char ram_usage_text[METRIC_MAX_LENGTH];
+    char ram_usage_mb[METRIC_MAX_LENGTH];
 
     if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent != BLE_NO_DATA) {
         snprintf(cpu_usage_text, sizeof(cpu_usage_text), "%u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent);
@@ -576,6 +580,14 @@ static void perf_metrics_update_labels(void) {
     else {
         lv_label_set_text(perf_metrics_ui.label_ram_usage, "N/A");
         lv_bar_set_value(perf_metrics_ui.bar_ram_usage, 0, LV_ANIM_ON);
+    }
+
+    if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_mb != BLE_NO_DATA) {
+        snprintf(ram_usage_mb, sizeof(ram_usage_mb), "%u", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_mb);
+        lv_label_set_text(perf_metrics_ui.label_ram_mb, ram_usage_mb);
+    }
+    else {
+        lv_label_set_text(perf_metrics_ui.label_ram_mb, "N/A");
     }
 }
 
@@ -787,6 +799,7 @@ static void reset_on_state_entry(void* o) {
     ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent = BLE_NO_DATA;
     ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent = BLE_NO_DATA;
     ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent = BLE_NO_DATA;
+    ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_mb = BLE_NO_DATA;
 
     // clear the new_data flag
     new_data = false;

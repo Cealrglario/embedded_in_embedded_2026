@@ -328,10 +328,13 @@ def get_percentage_metrics(hw):
     else:
         gpu_percent = hw["gpu_usage"]
 
-    ram_usage_percent = psutil.virtual_memory().percent # Retrieve instantaneous RAM usage in percent
+    ram_info = psutil.virtual_memory()
 
-    print(f'Received percentage metrics: CPU Percent ({cpu_percent}%), GPU Percent ({gpu_percent}%), RAM Percent ({ram_usage_percent}%)')
-    return int(cpu_percent), int(gpu_percent), int(ram_usage_percent)
+    ram_usage_percent = ram_info.percent # Retrieve instantaneous RAM usage in percent
+    ram_usage_mb = ram_info.used / (1024 * 1024) # Retrieve instantaneous RAM usage in *bytes*, convert to mb
+
+    print(f'Received percentage metrics: CPU Percent ({cpu_percent}%), GPU Percent ({gpu_percent}%), RAM Percent ({ram_usage_percent}%), RAM Usage ({ram_usage_mb} MB)')
+    return int(cpu_percent), int(gpu_percent), int(ram_usage_percent), int(ram_usage_mb)
 
 def get_computer_details():
     # use platform to get system name
@@ -365,7 +368,7 @@ def pack_metrics_to_bytes(metric_type, data_array):
     if metric_type == "network":
         return struct.pack("<II", *data_array)   # 2 integers = 8 bytes
     if metric_type == "percent":
-        return struct.pack("<III", *data_array)  # 3 integers = 12 bytes
+        return struct.pack("<IIII", *data_array)  # 4 integers = 16 bytes
     if metric_type == "details":
         return data_array.encode('utf-8')
     else:
