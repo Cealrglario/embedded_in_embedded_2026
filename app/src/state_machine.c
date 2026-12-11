@@ -23,6 +23,7 @@ static lv_obj_t* create_bar(lv_obj_t* parent);
 static lv_obj_t* create_header_row(lv_obj_t* parent, const char* title);
 static lv_obj_t* create_layout_row(lv_obj_t* parent);
 static lv_obj_t* create_stat(lv_obj_t* parent, const char* unit);
+static lv_obj_t* create_captioned_stat(lv_obj_t* parent, const char* caption, const char* unit, lv_flex_align_t side);
 
 // Computer details page
 static void computer_details_on_state_entry(void* o);
@@ -51,6 +52,7 @@ static lv_style_t style_bar_track;
 static lv_style_t style_value;
 static lv_style_t style_title;
 static lv_style_t style_unit;
+static lv_style_t style_caption;
 static void ui_styles_init(void);
 
 /**
@@ -196,6 +198,11 @@ static void ui_styles_init(void) {
     // Units sit bottom-aligned next to 24px values. The 24px font's baseline is 5px above its box bottom,
     // the 12px font's is 3px, so lift the unit 2px to make both texts sit on the same baseline
     lv_style_set_pad_bottom(&style_unit, 2);
+
+    // Small grey label that names a stat, e.g. "Download"
+    lv_style_init(&style_caption);
+    lv_style_set_text_font(&style_caption, &lv_font_montserrat_14);
+    lv_style_set_text_color(&style_caption, lv_color_hex(0x9A9DA3));
 
     initialized = true;
 }
@@ -371,6 +378,26 @@ static lv_obj_t* create_stat(lv_obj_t* parent, const char* unit) {
     return value_label;
 }
 
+// Creates a caption stacked on top of a stat, e.g. "Download" above "842 KB/s".
+// side picks which edge both lines hug: LV_FLEX_ALIGN_START (left) or LV_FLEX_ALIGN_END (right).
+// Only the number label is returned.
+static lv_obj_t* create_captioned_stat(lv_obj_t* parent, const char* caption, const char* unit, lv_flex_align_t side) {
+    // Invisible column, only as big as its contents
+    lv_obj_t* stack = lv_obj_create(parent);
+    lv_obj_remove_style_all(stack);
+    lv_obj_set_size(stack, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(stack, LV_FLEX_FLOW_COLUMN);
+    // In a COLUMN the cross axis is horizontal, so the cross argument is what moves children left/right
+    lv_obj_set_flex_align(stack, LV_FLEX_ALIGN_START, side, side);
+    lv_obj_set_style_pad_row(stack, 2, 0); // small gap between caption and number
+
+    lv_obj_t* caption_label = lv_label_create(stack);
+    lv_label_set_text(caption_label, caption);
+    lv_obj_add_style(caption_label, &style_caption, 0);
+
+    return create_stat(stack, unit);
+}
+
 static void performance_metrics_on_state_entry(void* o) {
     // Clear any existing screen contents to display the new menu
     lv_obj_clean(screen);
@@ -449,11 +476,10 @@ static void performance_metrics_on_state_entry(void* o) {
 
     lv_obj_t* network_card = create_card(column);
 
-    perf_metrics_ui.label_net_download = lv_label_create(network_card);
-    lv_label_set_text(perf_metrics_ui.label_net_download, "Net Down: N/A");
-
-    perf_metrics_ui.label_net_upload = lv_label_create(network_card);
-    lv_label_set_text(perf_metrics_ui.label_net_upload, "Net Up: N/A");
+    // One row, download stack hugging the left edge, upload stack hugging the right edge
+    lv_obj_t* network_row = create_layout_row(network_card);
+    perf_metrics_ui.label_net_download = create_captioned_stat(network_row, "Download", "KB/s", LV_FLEX_ALIGN_START);
+    perf_metrics_ui.label_net_upload = create_captioned_stat(network_row, "Upload", "KB/s", LV_FLEX_ALIGN_END);
 
     // Show whatever data we already have instead of waiting for the next BLE write
     perf_metrics_update_labels();
@@ -502,19 +528,19 @@ static void perf_metrics_update_labels(void) {
     }
 
     if(ble_network_scalar_metrics_characteristic_data.network_down_kbytes != BLE_NO_DATA) {
-        snprintf(network_down_text, sizeof(network_down_text), "Net Down: %u KB/s", ble_network_scalar_metrics_characteristic_data.network_down_kbytes);
+        snprintf(network_down_text, sizeof(network_down_text), "%u", ble_network_scalar_metrics_characteristic_data.network_down_kbytes);
         lv_label_set_text(perf_metrics_ui.label_net_download, network_down_text);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.label_net_download, "Net Down: N/A");
+        lv_label_set_text(perf_metrics_ui.label_net_download, "N/A");
     }
 
     if(ble_network_scalar_metrics_characteristic_data.network_up_kbytes != BLE_NO_DATA) {
-        snprintf(network_up_text, sizeof(network_up_text), "Net Up: %u KB/s", ble_network_scalar_metrics_characteristic_data.network_up_kbytes);
+        snprintf(network_up_text, sizeof(network_up_text), "%u", ble_network_scalar_metrics_characteristic_data.network_up_kbytes);
         lv_label_set_text(perf_metrics_ui.label_net_upload, network_up_text);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.label_net_upload, "Net Up: N/A");
+        lv_label_set_text(perf_metrics_ui.label_net_upload, "N/A");
     }
 
     // Process percentage metrics
