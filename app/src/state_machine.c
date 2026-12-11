@@ -19,6 +19,7 @@ static void performance_metrics_on_state_entry(void* o);
 static enum smf_state_result performance_metrics_on_state_run(void* o);
 static void perf_metrics_update_labels(void);
 static lv_obj_t* create_card(lv_obj_t* parent);
+static lv_obj_t* create_bar(lv_obj_t* parent);
 
 // Computer details page
 static void computer_details_on_state_entry(void* o);
@@ -306,7 +307,7 @@ static lv_obj_t* create_card(lv_obj_t* parent) {
 
 static lv_obj_t* create_bar(lv_obj_t* parent) {
     lv_obj_t* bar = lv_bar_create(parent);
-    lv_obj_set_size(bar, lv_pct(100), 20);
+    lv_obj_set_size(bar, lv_pct(100), 8);
     lv_bar_set_range(bar, 0, 100);
     lv_obj_add_style(bar, &style_bar_fill, LV_PART_INDICATOR);
     lv_obj_add_style(bar, &style_bar_track, LV_PART_MAIN);
