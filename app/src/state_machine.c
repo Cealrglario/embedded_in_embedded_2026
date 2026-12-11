@@ -18,6 +18,12 @@ static enum smf_state_result main_menu_on_state_run(void* o);
 static void performance_metrics_on_state_entry(void* o);
 static enum smf_state_result performance_metrics_on_state_run(void* o);
 static void perf_metrics_update_labels(void);
+static lv_obj_t* create_card(lv_obj_t* parent);
+static lv_obj_t* create_bar(lv_obj_t* parent);
+static lv_obj_t* create_header_row(lv_obj_t* parent, const char* title);
+static lv_obj_t* create_layout_row(lv_obj_t* parent);
+static lv_obj_t* create_stat(lv_obj_t* parent, const char* unit);
+static lv_obj_t* create_captioned_stat(lv_obj_t* parent, const char* caption, const char* unit, lv_flex_align_t side);
 
 // Computer details page
 static void computer_details_on_state_entry(void* o);
@@ -38,6 +44,16 @@ static enum smf_state_result reset_on_state_run(void* o);
 
 // Button press menu transition callback
 void lv_change_menu_cb(lv_event_t* event);
+
+// LVGL style "template"
+static lv_style_t style_card;
+static lv_style_t style_bar_fill;
+static lv_style_t style_bar_track;
+static lv_style_t style_value;
+static lv_style_t style_title;
+static lv_style_t style_unit;
+static lv_style_t style_caption;
+static void ui_styles_init(void);
 
 /**
  * Typedefs
@@ -81,7 +97,7 @@ atomic_t connected = ATOMIC_INIT(false);
 // Structs that contain metrics incoming from a GATT client
 extern cpu_gpu_scalar_metrics_t ble_cpu_gpu_scalar_metrics_characteristic_data;
 extern network_scalar_metrics_t ble_network_scalar_metrics_characteristic_data;
-extern cpu_gpu_ram_percentage_metrics_t ble_cpu_gpu_ram_percentage_metrics_characteristic_data;
+extern cpu_gpu_ram_usage_metrics_t ble_cpu_gpu_ram_usage_metrics_characteristic_data;
 
 // Struct representing the menu "back" button
 static const struct gpio_dt_spec button = GPIO_DT_SPEC_GET(SW0_NODE, gpios);
@@ -105,13 +121,14 @@ typedef struct {
     lv_obj_t* label_net_upload;
     lv_obj_t* label_net_download;
     
-    // Percentage-range metrics (bottom container)
+    // Usage metrics (percentages, plus RAM in MB)
     lv_obj_t* bar_cpu_usage;
-    lv_obj_t* cpu_usage_title;
+    lv_obj_t* label_cpu_usage;
     lv_obj_t* bar_gpu_usage;
-    lv_obj_t* gpu_usage_title;
+    lv_obj_t* label_gpu_usage;
     lv_obj_t* bar_ram_usage;
-    lv_obj_t* ram_usage_title;
+    lv_obj_t* label_ram_usage;
+    lv_obj_t* label_ram_mb;
 } perf_metrics_ui_t;
 
 typedef struct {
@@ -145,7 +162,55 @@ static enum ui_state_machine_states computer_details_state = COMPUTER_DETAILS;
 // When we last tried to start advertising. Starts one retry period in the past so the first attempt happens immediately.
 static uint32_t last_advertising_attempt_ms = (uint32_t)-ADVERTISING_RETRY_MS;
 
+static void ui_styles_init(void) {
+    static bool initialized = false; // needs to survive between calls, static
+
+    // We need to be careful not to initialize over and over or else memory is wasted
+    if (initialized) {
+        return;
+    }
+
+    lv_style_init(&style_card);
+    lv_style_set_bg_color(&style_card, lv_color_hex(0x2B2E34));
+    lv_style_set_radius(&style_card, 10);        // corner roundness, in pixels
+    lv_style_set_border_width(&style_card, 0);   // remove the default theme border
+    lv_style_set_pad_all(&style_card, 10);       // inner padding on all 4 sides
+
+    // Fill colour of every percentage bar (applied to the bar's INDICATOR part, not its track)
+    lv_style_init(&style_bar_fill);
+    lv_style_set_bg_color(&style_bar_fill, lv_color_hex(DARK_BLUE));
+
+    // Bg colour of percentage bags
+    lv_style_init(&style_bar_track);
+    lv_style_set_bg_color(&style_bar_track, lv_color_hex(0x0));
+
+    // Styles for the metrics
+    lv_style_init(&style_title);
+    lv_style_set_text_font(&style_title, &lv_font_montserrat_14); 
+    lv_style_set_text_color(&style_title, lv_color_hex(0xFFFFFF));
+
+    lv_style_init(&style_value);
+    lv_style_set_text_font(&style_value, &lv_font_montserrat_24); 
+    lv_style_set_text_color(&style_value, lv_color_hex(0xE6E6E6));
+
+    lv_style_init(&style_unit);
+    lv_style_set_text_font(&style_unit, &lv_font_montserrat_12); 
+    lv_style_set_text_color(&style_unit, lv_color_hex(0x9A9DA3));
+    // Units sit bottom-aligned next to 24px values. The 24px font's baseline is 5px above its box bottom,
+    // the 12px font's is 3px, so lift the unit 2px to make both texts sit on the same baseline
+    lv_style_set_pad_bottom(&style_unit, 2);
+
+    // Small grey label that names a stat, e.g. "Download"
+    lv_style_init(&style_caption);
+    lv_style_set_text_font(&style_caption, &lv_font_montserrat_14);
+    lv_style_set_text_color(&style_caption, lv_color_hex(0x9A9DA3));
+
+    initialized = true;
+}
+
 void state_machine_init() {
+    // Initialize the UI style card
+    ui_styles_init();
     // Set initial state to be the "initializing" screen (this also runs its entry function)
     smf_set_initial(SMF_CTX(&ui_state_object), &ui_states[INIT_ADVERTISING]);
 }
@@ -189,6 +254,7 @@ static void main_menu_on_state_entry(void* o) {
     // }
 
     lv_obj_t* button_container = lv_obj_create(screen);
+    lv_obj_remove_style_all(button_container); // need to do this for dark bg
     lv_obj_set_size(button_container, lv_pct(100), lv_pct(100));
     lv_obj_set_flex_flow(button_container, LV_FLEX_FLOW_COLUMN); // Display objects neatly top-to-bottom with flex
     lv_obj_set_flex_align(button_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
@@ -201,6 +267,8 @@ static void main_menu_on_state_entry(void* o) {
     lv_obj_t* perf_metrics_button = lv_button_create(button_container);
     lv_obj_t* perf_metrics_text = lv_label_create(perf_metrics_button); // add the button text
     lv_label_set_text(perf_metrics_text, "Performance Metrics");
+    lv_obj_set_style_bg_color(perf_metrics_button, lv_color_hex(DARK_BLUE), 0);
+    lv_obj_set_style_text_font(perf_metrics_button, &lv_font_montserrat_24, 0);
     
     // Data to send to the menu change callback when the button is clicked
     lv_obj_t* perf_state = lv_data_obj_create_alloc_assign(perf_metrics_button, &perf_metrics_state, sizeof(perf_metrics_state));
@@ -212,6 +280,8 @@ static void main_menu_on_state_entry(void* o) {
     lv_obj_t* computer_details_button = lv_button_create(button_container);
     lv_obj_t* computer_details_text = lv_label_create(computer_details_button); // add the button text
     lv_label_set_text(computer_details_text, "Computer Details");
+    lv_obj_set_style_bg_color(computer_details_button, lv_color_hex(DARK_BLUE), 0);
+    lv_obj_set_style_text_font(computer_details_button, &lv_font_montserrat_24, 0);
 
     // Data to send to the menu change callback when the button is clicked
     lv_obj_t* details_state = lv_data_obj_create_alloc_assign(computer_details_button, &computer_details_state, sizeof(computer_details_state));
@@ -238,9 +308,108 @@ static enum smf_state_result main_menu_on_state_run(void* o) {
 /**
  * Performance metrics states
  */
+
+// Creates an empty card that is as wide as its parent and as tall as its contents.
+// Any styling added here applies to every card.
+static lv_obj_t* create_card(lv_obj_t* parent) {
+    lv_obj_t* card = lv_obj_create(parent);
+    lv_obj_add_style(card, &style_card, 0);
+    lv_obj_set_size(card, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN); // Stack the card's contents top-to-bottom
+    return card;
+}
+
+static lv_obj_t* create_bar(lv_obj_t* parent) {
+    lv_obj_t* bar = lv_bar_create(parent);
+    lv_obj_set_size(bar, lv_pct(100), 8);
+    lv_bar_set_range(bar, 0, 100);
+    lv_obj_add_style(bar, &style_bar_fill, LV_PART_INDICATOR);
+    lv_obj_add_style(bar, &style_bar_track, LV_PART_MAIN);
+    return bar;
+}
+
+// Creates the top line of a card: title on the far left, value on the far right.
+// Only the value label is returned, since the title never changes after creation.
+static lv_obj_t* create_header_row(lv_obj_t* parent, const char* title) {
+    lv_obj_t* row = create_layout_row(parent);
+
+    lv_obj_t* title_label = lv_label_create(row);
+    lv_label_set_text(title_label, title); // LVGL copies the string, so title doesn't need to outlive this call
+    lv_obj_add_style(title_label, &style_title, 0);
+
+    lv_obj_t* value_label = lv_label_create(row);
+    lv_label_set_text(value_label, "N/A");
+    lv_obj_add_style(value_label, &style_value, 0);
+
+    return value_label;
+}
+
+// Creates an invisible, full-width row that spreads its children from the far left to the far right.
+// Used for any line in a card that holds more than one thing (header, stats).
+static lv_obj_t* create_layout_row(lv_obj_t* parent) {
+    lv_obj_t* row = lv_obj_create(parent);
+    lv_obj_remove_style_all(row); // no bg, border, padding from the theme
+    lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    // main axis: push children to opposite ends, cross axis: line up their vertical middles
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    return row;
+}
+
+// Creates one "big number + small unit" pair, e.g. "68 °C". Only the number label is returned,
+// since the unit never changes after creation.
+static lv_obj_t* create_stat(lv_obj_t* parent, const char* unit) {
+    // Tiny invisible row that is only as big as its two labels
+    lv_obj_t* stat = lv_obj_create(parent);
+    lv_obj_remove_style_all(stat);
+    lv_obj_set_size(stat, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(stat, LV_FLEX_FLOW_ROW);
+    // cross axis END: bottom-align the labels so the small unit sits low, next to the big number's baseline
+    lv_obj_set_flex_align(stat, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_column(stat, 4, 0); // small gap between number and unit
+
+    lv_obj_t* value_label = lv_label_create(stat);
+    lv_label_set_text(value_label, "N/A");
+    lv_obj_add_style(value_label, &style_value, 0);
+
+    lv_obj_t* unit_label = lv_label_create(stat);
+    lv_label_set_text(unit_label, unit);
+    lv_obj_add_style(unit_label, &style_unit, 0);
+
+    return value_label;
+}
+
+// Creates a caption stacked on top of a stat, e.g. "Download" above "842 KB/s".
+// side picks which edge both lines hug: LV_FLEX_ALIGN_START (left) or LV_FLEX_ALIGN_END (right).
+// Only the number label is returned.
+static lv_obj_t* create_captioned_stat(lv_obj_t* parent, const char* caption, const char* unit, lv_flex_align_t side) {
+    // Invisible column, only as big as its contents
+    lv_obj_t* stack = lv_obj_create(parent);
+    lv_obj_remove_style_all(stack);
+    lv_obj_set_size(stack, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(stack, LV_FLEX_FLOW_COLUMN);
+    // In a COLUMN the cross axis is horizontal, so the cross argument is what moves children left/right
+    lv_obj_set_flex_align(stack, LV_FLEX_ALIGN_START, side, side);
+    lv_obj_set_style_pad_row(stack, 2, 0); // small gap between caption and number
+
+    lv_obj_t* caption_label = lv_label_create(stack);
+    lv_label_set_text(caption_label, caption);
+    lv_obj_add_style(caption_label, &style_caption, 0);
+
+    return create_stat(stack, unit);
+}
+
 static void performance_metrics_on_state_entry(void* o) {
     // Clear any existing screen contents to display the new menu
     lv_obj_clean(screen);
+
+    // Full-screen column that holds the cards. It scrolls when the cards are taller than the screen.
+    lv_obj_t* column = lv_obj_create(screen);
+    lv_obj_remove_style_all(column); // wipe the slate first
+    lv_obj_set_size(column, lv_pct(100), lv_pct(100)); 
+    lv_obj_set_style_pad_all(column, 16, 0);
+    lv_obj_set_style_pad_row(column, 16, 0);
+    lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
 
     // FLEX LAYOUTS should be used to organize UI widgets/elements, not hard-coded coordinates
 
@@ -256,75 +425,64 @@ static void performance_metrics_on_state_entry(void* o) {
      * These metrics will be "fed" to the visual LVGL components to display metrics on our LCD.
      */
 
-    /**
-     * Top container initialization (scalar metrics)
-     */
-
-    lv_obj_t* perf_top_container = lv_obj_create(screen);
-    lv_obj_set_size(perf_top_container, lv_pct(100), lv_pct(50));
-    lv_obj_set_flex_flow(perf_top_container, LV_FLEX_FLOW_ROW_WRAP); // Display objects neatly side-by-side with flex
-    lv_obj_set_flex_align(perf_top_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
-        LV_FLEX_ALIGN_CENTER);
-
-    // Anchor this to the TOP of the screen so it actually appears on top
-    lv_obj_align(perf_top_container, LV_ALIGN_TOP_MID, 0, 0);
-
-    // Create labels, add to our static metrics struct so that we can update them with new data (via bluetooth) later.
-    // These labels should be children of the container so they are contained within them.
-    perf_metrics_ui.label_cpu_clock = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_cpu_clock, "CPU Clock: N/A"); 
-
-    perf_metrics_ui.label_cpu_power = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_cpu_power, "CPU Power: N/A");
-
-    perf_metrics_ui.label_cpu_temp = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_cpu_temp, "CPU Temp: N/A");
-    
-    perf_metrics_ui.label_gpu_temp = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_gpu_temp, "GPU Temp: N/A");
-
-    perf_metrics_ui.label_net_download = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_net_download, "Net Down: N/A");
-
-    perf_metrics_ui.label_net_upload = lv_label_create(perf_top_container);
-    lv_label_set_text(perf_metrics_ui.label_net_upload, "Net Up: N/A");
+    // Create labels and bars, add to our static metrics struct so that we can update them with new data (via bluetooth) later.
+    // Each one is a child of its card, and appears in the card in the order it is created.
 
     /**
-     * Bottom container initialization (percentage-based metrics)
+     * CPU card
      */
 
-    lv_obj_t* perf_bottom_container = lv_obj_create(screen);
-    lv_obj_set_size(perf_bottom_container, lv_pct(100), lv_pct(50));
-    lv_obj_set_flex_flow(perf_bottom_container, LV_FLEX_FLOW_COLUMN); // Display bars nearly top-to-bottom in a vertical stack
-    lv_obj_set_flex_align(perf_bottom_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
-         LV_FLEX_ALIGN_CENTER);
+    lv_obj_t* cpu_card = create_card(column);
 
-    // Anchor this to the BOTTOM of the screen so it actually appears on the bottom
-    lv_obj_align(perf_bottom_container, LV_ALIGN_BOTTOM_MID, 0, 0);
-
-    perf_metrics_ui.cpu_usage_title = lv_label_create(perf_bottom_container);
-    lv_label_set_text(perf_metrics_ui.cpu_usage_title, "CPU Usage: N/A");
+    perf_metrics_ui.label_cpu_usage = create_header_row(cpu_card, "CPU");
 
     // Dynamic CPU usage percentage bar (store in static struct for future updates)
-    perf_metrics_ui.bar_cpu_usage = lv_bar_create(perf_bottom_container);
-    lv_obj_set_size(perf_metrics_ui.bar_cpu_usage, lv_pct(90), 20);
-    lv_bar_set_range(perf_metrics_ui.bar_cpu_usage, 0, 100);
+    perf_metrics_ui.bar_cpu_usage = create_bar(cpu_card);
 
-    perf_metrics_ui.gpu_usage_title = lv_label_create(perf_bottom_container);
-    lv_label_set_text(perf_metrics_ui.gpu_usage_title, "GPU Usage: N/A");
+    // Stats line: temp on the left, power in the middle, clock on the right
+    lv_obj_t* cpu_stats_row = create_layout_row(cpu_card);
+    perf_metrics_ui.label_cpu_temp = create_stat(cpu_stats_row, "°C");
+    perf_metrics_ui.label_cpu_power = create_stat(cpu_stats_row, "W");
+    perf_metrics_ui.label_cpu_clock = create_stat(cpu_stats_row, "MHz");
+
+    /**
+     * GPU card
+     */
+
+    lv_obj_t* gpu_card = create_card(column);
+
+    perf_metrics_ui.label_gpu_usage = create_header_row(gpu_card, "GPU");
 
     // Dynamic GPU usage percentage bar (store in static struct for future updates)
-    perf_metrics_ui.bar_gpu_usage = lv_bar_create(perf_bottom_container);
-    lv_obj_set_size(perf_metrics_ui.bar_gpu_usage, lv_pct(90), 20);
-    lv_bar_set_range(perf_metrics_ui.bar_gpu_usage, 0, 100);
+    perf_metrics_ui.bar_gpu_usage = create_bar(gpu_card);
 
-    perf_metrics_ui.ram_usage_title = lv_label_create(perf_bottom_container);
-    lv_label_set_text(perf_metrics_ui.ram_usage_title, "RAM Usage: N/A");         
+    // Stats line with a single stat: SPACE_BETWEEN with one child just puts it on the left
+    lv_obj_t* gpu_stats_row = create_layout_row(gpu_card);
+    perf_metrics_ui.label_gpu_temp = create_stat(gpu_stats_row, "°C");
+
+    /**
+     * RAM card
+     */
+
+    lv_obj_t* ram_card = create_card(column);
+
+    perf_metrics_ui.label_ram_usage = create_header_row(ram_card, "RAM");
 
     // Dynamic RAM usage percentage bar (store in static struct for future updates)
-    perf_metrics_ui.bar_ram_usage = lv_bar_create(perf_bottom_container);
-    lv_obj_set_size(perf_metrics_ui.bar_ram_usage, lv_pct(90), 20);
-    lv_bar_set_range(perf_metrics_ui.bar_ram_usage, 0, 100);
+    perf_metrics_ui.bar_ram_usage = create_bar(ram_card);
+    lv_obj_t* ram_stats_row = create_layout_row(ram_card);
+    perf_metrics_ui.label_ram_mb = create_stat(ram_stats_row, "MB");
+
+    /**
+     * Network card
+     */
+
+    lv_obj_t* network_card = create_card(column);
+
+    // One row, download stack hugging the left edge, upload stack hugging the right edge
+    lv_obj_t* network_row = create_layout_row(network_card);
+    perf_metrics_ui.label_net_download = create_captioned_stat(network_row, "Download", "KB/s", LV_FLEX_ALIGN_START);
+    perf_metrics_ui.label_net_upload = create_captioned_stat(network_row, "Upload", "KB/s", LV_FLEX_ALIGN_END);
 
     // Show whatever data we already have instead of waiting for the next BLE write
     perf_metrics_update_labels();
@@ -341,86 +499,95 @@ static void perf_metrics_update_labels(void) {
     char network_up_text[METRIC_MAX_LENGTH];
 
     if(ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_clock_mhz != BLE_NO_DATA) {
-        snprintf(cpu_clock_text, sizeof(cpu_clock_text), "CPU Clock: %u MHz", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_clock_mhz);
+        snprintf(cpu_clock_text, sizeof(cpu_clock_text), "%u", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_clock_mhz);
         lv_label_set_text(perf_metrics_ui.label_cpu_clock, cpu_clock_text); 
     }
     else {
-        lv_label_set_text(perf_metrics_ui.label_cpu_clock, "CPU Clock: N/A");
+        lv_label_set_text(perf_metrics_ui.label_cpu_clock, "N/A");
     }
 
     if(ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_power_watts != BLE_NO_DATA) {
-        snprintf(cpu_power_text, sizeof(cpu_power_text), "CPU Power: %u W", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_power_watts);
+        snprintf(cpu_power_text, sizeof(cpu_power_text), "%u", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_power_watts);
         lv_label_set_text(perf_metrics_ui.label_cpu_power, cpu_power_text);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.label_cpu_power, "CPU Power: N/A");
+        lv_label_set_text(perf_metrics_ui.label_cpu_power, "N/A");
     }
 
     if(ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_temp_celsius != BLE_NO_DATA) {
-        snprintf(cpu_temp_text, sizeof(cpu_temp_text), "CPU Temp: %u°C", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_temp_celsius);
+        snprintf(cpu_temp_text, sizeof(cpu_temp_text), "%u", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_temp_celsius);
         lv_label_set_text(perf_metrics_ui.label_cpu_temp, cpu_temp_text);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.label_cpu_temp, "CPU Temp: N/A");
+        lv_label_set_text(perf_metrics_ui.label_cpu_temp, "N/A");
     }
 
     if(ble_cpu_gpu_scalar_metrics_characteristic_data.gpu_temp_celsius != BLE_NO_DATA) {
-        snprintf(gpu_temp_text, sizeof(gpu_temp_text), "GPU Temp: %u°C", ble_cpu_gpu_scalar_metrics_characteristic_data.gpu_temp_celsius);
+        snprintf(gpu_temp_text, sizeof(gpu_temp_text), "%u", ble_cpu_gpu_scalar_metrics_characteristic_data.gpu_temp_celsius);
         lv_label_set_text(perf_metrics_ui.label_gpu_temp, gpu_temp_text);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.label_gpu_temp, "GPU Temp: N/A");
+        lv_label_set_text(perf_metrics_ui.label_gpu_temp, "N/A");
     }
 
     if(ble_network_scalar_metrics_characteristic_data.network_down_kbytes != BLE_NO_DATA) {
-        snprintf(network_down_text, sizeof(network_down_text), "Net Down: %u KB/s", ble_network_scalar_metrics_characteristic_data.network_down_kbytes);
+        snprintf(network_down_text, sizeof(network_down_text), "%u", ble_network_scalar_metrics_characteristic_data.network_down_kbytes);
         lv_label_set_text(perf_metrics_ui.label_net_download, network_down_text);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.label_net_download, "Net Down: N/A");
+        lv_label_set_text(perf_metrics_ui.label_net_download, "N/A");
     }
 
     if(ble_network_scalar_metrics_characteristic_data.network_up_kbytes != BLE_NO_DATA) {
-        snprintf(network_up_text, sizeof(network_up_text), "Net Up: %u KB/s", ble_network_scalar_metrics_characteristic_data.network_up_kbytes);
+        snprintf(network_up_text, sizeof(network_up_text), "%u", ble_network_scalar_metrics_characteristic_data.network_up_kbytes);
         lv_label_set_text(perf_metrics_ui.label_net_upload, network_up_text);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.label_net_upload, "Net Up: N/A");
+        lv_label_set_text(perf_metrics_ui.label_net_upload, "N/A");
     }
 
-    // Process percentage metrics
+    // Process usage metrics
     char cpu_usage_text[METRIC_MAX_LENGTH];
     char gpu_usage_text[METRIC_MAX_LENGTH];
     char ram_usage_text[METRIC_MAX_LENGTH];
+    char ram_usage_mb[METRIC_MAX_LENGTH];
 
-    if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent != BLE_NO_DATA) {
-        snprintf(cpu_usage_text, sizeof(cpu_usage_text), "CPU Usage: %u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent);
-        lv_label_set_text(perf_metrics_ui.cpu_usage_title, cpu_usage_text);
-        lv_bar_set_value(perf_metrics_ui.bar_cpu_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent, LV_ANIM_ON);
+    if(ble_cpu_gpu_ram_usage_metrics_characteristic_data.cpu_usage_percent != BLE_NO_DATA) {
+        snprintf(cpu_usage_text, sizeof(cpu_usage_text), "%u%%", ble_cpu_gpu_ram_usage_metrics_characteristic_data.cpu_usage_percent);
+        lv_label_set_text(perf_metrics_ui.label_cpu_usage, cpu_usage_text);
+        lv_bar_set_value(perf_metrics_ui.bar_cpu_usage, ble_cpu_gpu_ram_usage_metrics_characteristic_data.cpu_usage_percent, LV_ANIM_ON);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.cpu_usage_title, "CPU Usage: N/A");
+        lv_label_set_text(perf_metrics_ui.label_cpu_usage, "N/A");
         lv_bar_set_value(perf_metrics_ui.bar_cpu_usage, 0, LV_ANIM_ON);
     }
 
-    if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent != BLE_NO_DATA) {
-        snprintf(gpu_usage_text, sizeof(gpu_usage_text), "GPU Usage: %u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent);
-        lv_label_set_text(perf_metrics_ui.gpu_usage_title, gpu_usage_text);
-        lv_bar_set_value(perf_metrics_ui.bar_gpu_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent, LV_ANIM_ON);
+    if(ble_cpu_gpu_ram_usage_metrics_characteristic_data.gpu_usage_percent != BLE_NO_DATA) {
+        snprintf(gpu_usage_text, sizeof(gpu_usage_text), "%u%%", ble_cpu_gpu_ram_usage_metrics_characteristic_data.gpu_usage_percent);
+        lv_label_set_text(perf_metrics_ui.label_gpu_usage, gpu_usage_text);
+        lv_bar_set_value(perf_metrics_ui.bar_gpu_usage, ble_cpu_gpu_ram_usage_metrics_characteristic_data.gpu_usage_percent, LV_ANIM_ON);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.gpu_usage_title, "GPU Usage: N/A");
+        lv_label_set_text(perf_metrics_ui.label_gpu_usage, "N/A");
         lv_bar_set_value(perf_metrics_ui.bar_gpu_usage, 0, LV_ANIM_ON);
     }
 
-    if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent != BLE_NO_DATA) {
-        snprintf(ram_usage_text, sizeof(ram_usage_text), "RAM Usage: %u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent);
-        lv_label_set_text(perf_metrics_ui.ram_usage_title, ram_usage_text);
-        lv_bar_set_value(perf_metrics_ui.bar_ram_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent, LV_ANIM_ON);
+    if(ble_cpu_gpu_ram_usage_metrics_characteristic_data.ram_usage_percent != BLE_NO_DATA) {
+        snprintf(ram_usage_text, sizeof(ram_usage_text), "%u%%", ble_cpu_gpu_ram_usage_metrics_characteristic_data.ram_usage_percent);
+        lv_label_set_text(perf_metrics_ui.label_ram_usage, ram_usage_text);
+        lv_bar_set_value(perf_metrics_ui.bar_ram_usage, ble_cpu_gpu_ram_usage_metrics_characteristic_data.ram_usage_percent, LV_ANIM_ON);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.ram_usage_title, "RAM Usage: N/A");
+        lv_label_set_text(perf_metrics_ui.label_ram_usage, "N/A");
         lv_bar_set_value(perf_metrics_ui.bar_ram_usage, 0, LV_ANIM_ON);
+    }
+
+    if(ble_cpu_gpu_ram_usage_metrics_characteristic_data.ram_usage_mb != BLE_NO_DATA) {
+        snprintf(ram_usage_mb, sizeof(ram_usage_mb), "%u", ble_cpu_gpu_ram_usage_metrics_characteristic_data.ram_usage_mb);
+        lv_label_set_text(perf_metrics_ui.label_ram_mb, ram_usage_mb);
+    }
+    else {
+        lv_label_set_text(perf_metrics_ui.label_ram_mb, "N/A");
     }
 }
 
@@ -463,6 +630,7 @@ static void computer_details_on_state_entry(void* o) {
      */
 
     lv_obj_t* details_container = lv_obj_create(screen);
+    lv_obj_remove_style_all(details_container);
     lv_obj_set_size(details_container, lv_pct(100), lv_pct(100));
     lv_obj_set_flex_flow(details_container, LV_FLEX_FLOW_COLUMN); // Display objects neatly side-by-side with flex
     lv_obj_set_flex_align(details_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
@@ -583,6 +751,7 @@ static void waiting_for_connection_on_state_entry(void* o) {
 
     // Full-screen container that stacks the spinner and message top-to-bottom
     lv_obj_t* waiting_container = lv_obj_create(screen);
+    lv_obj_remove_style_all(waiting_container);
     lv_obj_set_size(waiting_container, lv_pct(100), lv_pct(100));
     lv_obj_set_flex_flow(waiting_container, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(waiting_container, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
@@ -591,10 +760,12 @@ static void waiting_for_connection_on_state_entry(void* o) {
     // Loading spinner (LVGL animates this during lv_timer_handler)
     lv_obj_t* waiting_spinner = lv_spinner_create(waiting_container);
     lv_obj_set_size(waiting_spinner, 60, 60);
+    lv_obj_set_style_arc_color(waiting_spinner, lv_color_hex(DARK_BLUE), LV_PART_INDICATOR); // the moving arc
 
     // Waiting message
     lv_obj_t* waiting_label = lv_label_create(waiting_container);
     lv_label_set_text(waiting_label, "Waiting to connect...");
+    lv_obj_set_style_text_font(waiting_label, &lv_font_montserrat_24, 0);
 }
 
 static enum smf_state_result waiting_for_connection_on_state_run(void* o) {
@@ -625,9 +796,10 @@ static void reset_on_state_entry(void* o) {
     ble_network_scalar_metrics_characteristic_data.network_down_kbytes = BLE_NO_DATA;
     ble_network_scalar_metrics_characteristic_data.network_up_kbytes = BLE_NO_DATA;
 
-    ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent = BLE_NO_DATA;
-    ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent = BLE_NO_DATA;
-    ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent = BLE_NO_DATA;
+    ble_cpu_gpu_ram_usage_metrics_characteristic_data.cpu_usage_percent = BLE_NO_DATA;
+    ble_cpu_gpu_ram_usage_metrics_characteristic_data.gpu_usage_percent = BLE_NO_DATA;
+    ble_cpu_gpu_ram_usage_metrics_characteristic_data.ram_usage_percent = BLE_NO_DATA;
+    ble_cpu_gpu_ram_usage_metrics_characteristic_data.ram_usage_mb = BLE_NO_DATA;
 
     // clear the new_data flag
     new_data = false;

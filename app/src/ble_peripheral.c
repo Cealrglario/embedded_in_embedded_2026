@@ -28,8 +28,8 @@ static const struct bt_uuid_128 ble_cpu_gpu_scalar_metrics_characteristic_uuid =
 static const struct bt_uuid_128 ble_network_scalar_metrics_characteristic_uuid =
     BT_UUID_INIT_128(BLE_NETWORK_SCALAR_METRICS_CHARACTERISTIC);
 
-static const struct bt_uuid_128 ble_cpu_gpu_ram_percentage_metrics_characteristic_uuid =
-    BT_UUID_INIT_128(BLE_CPU_GPU_RAM_PERCENTAGE_METRICS_CHARACTERISTIC);
+static const struct bt_uuid_128 ble_cpu_gpu_ram_usage_metrics_characteristic_uuid =
+    BT_UUID_INIT_128(BLE_CPU_GPU_RAM_USAGE_METRICS_CHARACTERISTIC);
 
 static const struct bt_uuid_128 ble_system_details_characteristic_uuid =
     BT_UUID_INIT_128(BLE_SYSTEM_DETAILS_CHARACTERISTIC);
@@ -57,7 +57,7 @@ const size_t scan_response_data_array_size = ARRAY_SIZE(ble_scan_response_data);
 // Define structs that store the data written to our characteristics (we dont want them static as we need access to them in state machine)
 cpu_gpu_scalar_metrics_t ble_cpu_gpu_scalar_metrics_characteristic_data;
 network_scalar_metrics_t ble_network_scalar_metrics_characteristic_data;
-cpu_gpu_ram_percentage_metrics_t ble_cpu_gpu_ram_percentage_metrics_characteristic_data;
+cpu_gpu_ram_usage_metrics_t ble_cpu_gpu_ram_usage_metrics_characteristic_data;
 
 /**
  * Prototypes
@@ -72,7 +72,7 @@ static ssize_t ble_network_scalar_metrics_write_cb(struct bt_conn* conn, const s
                                         const void* buf, uint16_t len, uint16_t offset,
                                         uint8_t flags);
 
-static ssize_t ble_cpu_gpu_ram_percentage_metrics_write_cb(struct bt_conn* conn, const struct bt_gatt_attr* attr,
+static ssize_t ble_cpu_gpu_ram_usage_metrics_write_cb(struct bt_conn* conn, const struct bt_gatt_attr* attr,
                                         const void* buf, uint16_t len, uint16_t offset,
                                         uint8_t flags);
 
@@ -134,14 +134,14 @@ BT_GATT_SERVICE_DEFINE(
         &ble_network_scalar_metrics_characteristic_data // Address where we want data stored for this characteristic
         ),
 
-    // FOR CPU, GPU AND RAM PERCENTAGE METRICS
+    // FOR CPU, GPU AND RAM USAGE METRICS
     BT_GATT_CHARACTERISTIC(
-        &ble_cpu_gpu_ram_percentage_metrics_characteristic_uuid.uuid, // Setting the characteristic UUID
+        &ble_cpu_gpu_ram_usage_metrics_characteristic_uuid.uuid, // Setting the characteristic UUID
         BT_GATT_CHRC_WRITE_WITHOUT_RESP, // A connected GATT client can write to this characteristic, and we don't need to reply with an ack
         BT_GATT_PERM_WRITE, // Permissions that connecting devices have
         NULL, // We don't need a callback for reading as a client doesn't read our characteristics
-        ble_cpu_gpu_ram_percentage_metrics_write_cb, // Callback for when this characteristic is written to
-        &ble_cpu_gpu_ram_percentage_metrics_characteristic_data // Address where we want data stored for this characteristic
+        ble_cpu_gpu_ram_usage_metrics_write_cb, // Callback for when this characteristic is written to
+        &ble_cpu_gpu_ram_usage_metrics_characteristic_data // Address where we want data stored for this characteristic
         ),
 
     // FOR SYSTEM DETAILS
@@ -238,7 +238,7 @@ static ssize_t ble_network_scalar_metrics_write_cb(struct bt_conn* conn, const s
     return len;
 };
 
-static ssize_t ble_cpu_gpu_ram_percentage_metrics_write_cb(struct bt_conn* conn, const struct bt_gatt_attr* attr,
+static ssize_t ble_cpu_gpu_ram_usage_metrics_write_cb(struct bt_conn* conn, const struct bt_gatt_attr* attr,
                                         const void* buf, uint16_t len, uint16_t offset,
                                         uint8_t flags) {
     /**
@@ -251,15 +251,15 @@ static ssize_t ble_cpu_gpu_ram_percentage_metrics_write_cb(struct bt_conn* conn,
      */ 
 
     // If data received is over the maximum we expect
-    if (len != sizeof(cpu_gpu_ram_percentage_metrics_t) || offset != 0) {
-        printk("[BLE] ble_cpu_gpu_ram_percentage_metrics_write_cb: Received oversized data.\n");
+    if (len != sizeof(cpu_gpu_ram_usage_metrics_t) || offset != 0) {
+        printk("[BLE] ble_cpu_gpu_ram_usage_metrics_write_cb: Received oversized data.\n");
         return BT_GATT_ERR(BT_ATT_ERR_OUT_OF_RANGE);
     }
 
     // Since each incoming metric is packed in its own uint32_t with no need to consider padding, we can simply write all incoming bytes
     // directly into attr->user_data with one line of code which will store each metric into each struct attribute in Little-Endian order (LSB first)
     memcpy(attr->user_data, buf, len);
-    printk("Received CPU, GPU and RAM percentage metrics from GATT client.\n");
+    printk("Received CPU, GPU and RAM usage metrics from GATT client.\n");
 
     // Indicate to LVGL that new data is available to process
     new_data = true;

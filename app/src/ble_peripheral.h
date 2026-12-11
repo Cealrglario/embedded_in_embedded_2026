@@ -37,8 +37,9 @@ typedef struct {
 typedef struct {
     uint32_t cpu_usage_percent; // LSB (start write)
     uint32_t gpu_usage_percent;
-    uint32_t ram_usage_percent; // MSB (end write)
-} cpu_gpu_ram_percentage_metrics_t;
+    uint32_t ram_usage_percent; 
+    uint32_t ram_usage_mb; // MSB (end write)
+} cpu_gpu_ram_usage_metrics_t;
 
 // + 1 for the null terminators
 extern char ble_system_details[BLE_CUSTOM_CHARACTERISTIC_MAX_DATA_LENGTH + 1];
@@ -58,7 +59,7 @@ extern char ble_gpu_details[BLE_CUSTOM_CHARACTERISTIC_MAX_DATA_LENGTH + 1];
 #define BLE_NETWORK_SCALAR_METRICS_CHARACTERISTIC \
     BT_UUID_128_ENCODE(0x01928374, 0x1234, 0x5678, 0x1234, 0x56789abcdef2)
 
-#define BLE_CPU_GPU_RAM_PERCENTAGE_METRICS_CHARACTERISTIC \
+#define BLE_CPU_GPU_RAM_USAGE_METRICS_CHARACTERISTIC \
     BT_UUID_128_ENCODE(0x01928374, 0x1234, 0x5678, 0x1234, 0x56789abcdef3)
 
 #define BLE_SYSTEM_DETAILS_CHARACTERISTIC \

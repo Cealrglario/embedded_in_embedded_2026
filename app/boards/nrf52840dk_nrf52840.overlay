@@ -1,4 +1,8 @@
-/ {
+/
+
+#include <zephyr/dt-bindings/display/ili9xxx.h>
+
+{
     pwmleds {
         compatible = "pwm-leds";
         pwm_led0: pwm_led_0 {
@@ -27,13 +31,13 @@
     };
 };
 
-&pinctrl { 
+&pinctrl {
     pwm0_default: pwm0_default {
 		group1 {
-			psels = 
-                <NRF_PSEL(PWM_OUT0, 0, 13)>, 
-                <NRF_PSEL(PWM_OUT1, 0, 14)>, 
-                <NRF_PSEL(PWM_OUT2, 0, 15)>, 
+			psels =
+                <NRF_PSEL(PWM_OUT0, 0, 13)>,
+                <NRF_PSEL(PWM_OUT1, 0, 14)>,
+                <NRF_PSEL(PWM_OUT2, 0, 15)>,
                 <NRF_PSEL(PWM_OUT3, 0, 16)>;
 			nordic,invert;
 		};
@@ -41,12 +45,17 @@
 
     pwm0_sleep: pwm0_sleep {
 		group1 {
-			psels = 
-                <NRF_PSEL(PWM_OUT0, 0, 13)>, 
-                <NRF_PSEL(PWM_OUT1, 0, 14)>, 
-                <NRF_PSEL(PWM_OUT2, 0, 15)>, 
+			psels =
+                <NRF_PSEL(PWM_OUT0, 0, 13)>,
+                <NRF_PSEL(PWM_OUT1, 0, 14)>,
+                <NRF_PSEL(PWM_OUT2, 0, 15)>,
                 <NRF_PSEL(PWM_OUT3, 0, 16)>;
 			low-power-enable;
 		};
 	};
+};
+
+&adafruit_2_8_tft_touch_v2_ili9340 {
+    mipi-max-frequency = <16000000>;
+    pixel-format = <ILI9XXX_PIXEL_FORMAT_RGB565>;
 };

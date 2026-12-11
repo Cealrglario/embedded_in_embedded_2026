@@ -137,6 +137,9 @@ int main(void) {
     return 0;
   }
 
+  // Set universal bg colour, EVERY UI element is a child of "screen"
+  lv_obj_set_style_bg_color(screen, lv_color_hex(0x0), 0);
+
   // "Turn on" the screen so we can actually see things on it
   display_blanking_off(display_dev);
 
