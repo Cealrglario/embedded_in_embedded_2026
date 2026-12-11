@@ -97,7 +97,7 @@ atomic_t connected = ATOMIC_INIT(false);
 // Structs that contain metrics incoming from a GATT client
 extern cpu_gpu_scalar_metrics_t ble_cpu_gpu_scalar_metrics_characteristic_data;
 extern network_scalar_metrics_t ble_network_scalar_metrics_characteristic_data;
-extern cpu_gpu_ram_percentage_metrics_t ble_cpu_gpu_ram_percentage_metrics_characteristic_data;
+extern cpu_gpu_ram_usage_metrics_t ble_cpu_gpu_ram_usage_metrics_characteristic_data;
 
 // Struct representing the menu "back" button
 static const struct gpio_dt_spec button = GPIO_DT_SPEC_GET(SW0_NODE, gpios);
@@ -552,38 +552,38 @@ static void perf_metrics_update_labels(void) {
     char ram_usage_text[METRIC_MAX_LENGTH];
     char ram_usage_mb[METRIC_MAX_LENGTH];
 
-    if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent != BLE_NO_DATA) {
-        snprintf(cpu_usage_text, sizeof(cpu_usage_text), "%u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent);
+    if(ble_cpu_gpu_ram_usage_metrics_characteristic_data.cpu_usage_percent != BLE_NO_DATA) {
+        snprintf(cpu_usage_text, sizeof(cpu_usage_text), "%u%%", ble_cpu_gpu_ram_usage_metrics_characteristic_data.cpu_usage_percent);
         lv_label_set_text(perf_metrics_ui.label_cpu_usage, cpu_usage_text);
-        lv_bar_set_value(perf_metrics_ui.bar_cpu_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent, LV_ANIM_ON);
+        lv_bar_set_value(perf_metrics_ui.bar_cpu_usage, ble_cpu_gpu_ram_usage_metrics_characteristic_data.cpu_usage_percent, LV_ANIM_ON);
     }
     else {
         lv_label_set_text(perf_metrics_ui.label_cpu_usage, "N/A");
         lv_bar_set_value(perf_metrics_ui.bar_cpu_usage, 0, LV_ANIM_ON);
     }
 
-    if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent != BLE_NO_DATA) {
-        snprintf(gpu_usage_text, sizeof(gpu_usage_text), "%u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent);
+    if(ble_cpu_gpu_ram_usage_metrics_characteristic_data.gpu_usage_percent != BLE_NO_DATA) {
+        snprintf(gpu_usage_text, sizeof(gpu_usage_text), "%u%%", ble_cpu_gpu_ram_usage_metrics_characteristic_data.gpu_usage_percent);
         lv_label_set_text(perf_metrics_ui.label_gpu_usage, gpu_usage_text);
-        lv_bar_set_value(perf_metrics_ui.bar_gpu_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent, LV_ANIM_ON);
+        lv_bar_set_value(perf_metrics_ui.bar_gpu_usage, ble_cpu_gpu_ram_usage_metrics_characteristic_data.gpu_usage_percent, LV_ANIM_ON);
     }
     else {
         lv_label_set_text(perf_metrics_ui.label_gpu_usage, "N/A");
         lv_bar_set_value(perf_metrics_ui.bar_gpu_usage, 0, LV_ANIM_ON);
     }
 
-    if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent != BLE_NO_DATA) {
-        snprintf(ram_usage_text, sizeof(ram_usage_text), "%u%%", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent);
+    if(ble_cpu_gpu_ram_usage_metrics_characteristic_data.ram_usage_percent != BLE_NO_DATA) {
+        snprintf(ram_usage_text, sizeof(ram_usage_text), "%u%%", ble_cpu_gpu_ram_usage_metrics_characteristic_data.ram_usage_percent);
         lv_label_set_text(perf_metrics_ui.label_ram_usage, ram_usage_text);
-        lv_bar_set_value(perf_metrics_ui.bar_ram_usage, ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent, LV_ANIM_ON);
+        lv_bar_set_value(perf_metrics_ui.bar_ram_usage, ble_cpu_gpu_ram_usage_metrics_characteristic_data.ram_usage_percent, LV_ANIM_ON);
     }
     else {
         lv_label_set_text(perf_metrics_ui.label_ram_usage, "N/A");
         lv_bar_set_value(perf_metrics_ui.bar_ram_usage, 0, LV_ANIM_ON);
     }
 
-    if(ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_mb != BLE_NO_DATA) {
-        snprintf(ram_usage_mb, sizeof(ram_usage_mb), "%u", ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_mb);
+    if(ble_cpu_gpu_ram_usage_metrics_characteristic_data.ram_usage_mb != BLE_NO_DATA) {
+        snprintf(ram_usage_mb, sizeof(ram_usage_mb), "%u", ble_cpu_gpu_ram_usage_metrics_characteristic_data.ram_usage_mb);
         lv_label_set_text(perf_metrics_ui.label_ram_mb, ram_usage_mb);
     }
     else {
@@ -796,10 +796,10 @@ static void reset_on_state_entry(void* o) {
     ble_network_scalar_metrics_characteristic_data.network_down_kbytes = BLE_NO_DATA;
     ble_network_scalar_metrics_characteristic_data.network_up_kbytes = BLE_NO_DATA;
 
-    ble_cpu_gpu_ram_percentage_metrics_characteristic_data.cpu_usage_percent = BLE_NO_DATA;
-    ble_cpu_gpu_ram_percentage_metrics_characteristic_data.gpu_usage_percent = BLE_NO_DATA;
-    ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_percent = BLE_NO_DATA;
-    ble_cpu_gpu_ram_percentage_metrics_characteristic_data.ram_usage_mb = BLE_NO_DATA;
+    ble_cpu_gpu_ram_usage_metrics_characteristic_data.cpu_usage_percent = BLE_NO_DATA;
+    ble_cpu_gpu_ram_usage_metrics_characteristic_data.gpu_usage_percent = BLE_NO_DATA;
+    ble_cpu_gpu_ram_usage_metrics_characteristic_data.ram_usage_percent = BLE_NO_DATA;
+    ble_cpu_gpu_ram_usage_metrics_characteristic_data.ram_usage_mb = BLE_NO_DATA;
 
     // clear the new_data flag
     new_data = false;

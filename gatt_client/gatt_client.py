@@ -318,7 +318,7 @@ def get_network_metrics():
     print(f'Retrieved network metrics: Network Download ({down_bytes} KB/s), Network Upload ({up_bytes} KB/s)')
     return int(down_bytes), int(up_bytes)
 
-def get_percentage_metrics(hw):
+def get_usage_metrics(hw):
     # Use psutil for CPU % and RAM usage (convert bytes to GB)
     # Use HWiNFO64 shared memory (the hw dict) for GPU %
     cpu_percent = psutil.cpu_percent(interval=None) # Retrieve instantaneous CPU usage percentage
@@ -408,7 +408,7 @@ async def run_ble_client():
                     
                     scalar_data = get_scalar_metrics(hw)
                     network_data = get_network_metrics()
-                    percent_data = get_percentage_metrics(hw)
+                    percent_data = get_usage_metrics(hw)
                     
                     # Pack metrics
                     scalar_bytes = pack_metrics_to_bytes("scalar", scalar_data)
