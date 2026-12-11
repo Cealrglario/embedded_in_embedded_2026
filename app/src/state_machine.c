@@ -21,6 +21,8 @@ static void perf_metrics_update_labels(void);
 static lv_obj_t* create_card(lv_obj_t* parent);
 static lv_obj_t* create_bar(lv_obj_t* parent);
 static lv_obj_t* create_header_row(lv_obj_t* parent, const char* title);
+static lv_obj_t* create_layout_row(lv_obj_t* parent);
+static lv_obj_t* create_stat(lv_obj_t* parent, const char* unit);
 
 // Computer details page
 static void computer_details_on_state_entry(void* o);
@@ -191,6 +193,9 @@ static void ui_styles_init(void) {
     lv_style_init(&style_unit);
     lv_style_set_text_font(&style_unit, &lv_font_montserrat_12); 
     lv_style_set_text_color(&style_unit, lv_color_hex(0x9A9DA3));
+    // Units sit bottom-aligned next to 24px values. The 24px font's baseline is 5px above its box bottom,
+    // the 12px font's is 3px, so lift the unit 2px to make both texts sit on the same baseline
+    lv_style_set_pad_bottom(&style_unit, 2);
 
     initialized = true;
 }
@@ -318,13 +323,7 @@ static lv_obj_t* create_bar(lv_obj_t* parent) {
 // Creates the top line of a card: title on the far left, value on the far right.
 // Only the value label is returned, since the title never changes after creation.
 static lv_obj_t* create_header_row(lv_obj_t* parent, const char* title) {
-    // Invisible row container, it only exists to lay out its two children side-by-side
-    lv_obj_t* row = lv_obj_create(parent);
-    lv_obj_remove_style_all(row); // no bg, border, padding from the theme
-    lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    // main axis: push children to opposite ends, cross axis: line up their vertical middles
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t* row = create_layout_row(parent);
 
     lv_obj_t* title_label = lv_label_create(row);
     lv_label_set_text(title_label, title); // LVGL copies the string, so title doesn't need to outlive this call
@@ -333,6 +332,41 @@ static lv_obj_t* create_header_row(lv_obj_t* parent, const char* title) {
     lv_obj_t* value_label = lv_label_create(row);
     lv_label_set_text(value_label, "N/A");
     lv_obj_add_style(value_label, &style_value, 0);
+
+    return value_label;
+}
+
+// Creates an invisible, full-width row that spreads its children from the far left to the far right.
+// Used for any line in a card that holds more than one thing (header, stats).
+static lv_obj_t* create_layout_row(lv_obj_t* parent) {
+    lv_obj_t* row = lv_obj_create(parent);
+    lv_obj_remove_style_all(row); // no bg, border, padding from the theme
+    lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    // main axis: push children to opposite ends, cross axis: line up their vertical middles
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    return row;
+}
+
+// Creates one "big number + small unit" pair, e.g. "68 °C". Only the number label is returned,
+// since the unit never changes after creation.
+static lv_obj_t* create_stat(lv_obj_t* parent, const char* unit) {
+    // Tiny invisible row that is only as big as its two labels
+    lv_obj_t* stat = lv_obj_create(parent);
+    lv_obj_remove_style_all(stat);
+    lv_obj_set_size(stat, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(stat, LV_FLEX_FLOW_ROW);
+    // cross axis END: bottom-align the labels so the small unit sits low, next to the big number's baseline
+    lv_obj_set_flex_align(stat, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_column(stat, 4, 0); // small gap between number and unit
+
+    lv_obj_t* value_label = lv_label_create(stat);
+    lv_label_set_text(value_label, "N/A");
+    lv_obj_add_style(value_label, &style_value, 0);
+
+    lv_obj_t* unit_label = lv_label_create(stat);
+    lv_label_set_text(unit_label, unit);
+    lv_obj_add_style(unit_label, &style_unit, 0);
 
     return value_label;
 }
@@ -377,14 +411,11 @@ static void performance_metrics_on_state_entry(void* o) {
     // Dynamic CPU usage percentage bar (store in static struct for future updates)
     perf_metrics_ui.bar_cpu_usage = create_bar(cpu_card);
 
-    perf_metrics_ui.label_cpu_temp = lv_label_create(cpu_card);
-    lv_label_set_text(perf_metrics_ui.label_cpu_temp, "CPU Temp: N/A");
-
-    perf_metrics_ui.label_cpu_power = lv_label_create(cpu_card);
-    lv_label_set_text(perf_metrics_ui.label_cpu_power, "CPU Power: N/A");
-
-    perf_metrics_ui.label_cpu_clock = lv_label_create(cpu_card);
-    lv_label_set_text(perf_metrics_ui.label_cpu_clock, "CPU Clock: N/A");
+    // Stats line: temp on the left, power in the middle, clock on the right
+    lv_obj_t* cpu_stats_row = create_layout_row(cpu_card);
+    perf_metrics_ui.label_cpu_temp = create_stat(cpu_stats_row, "°C");
+    perf_metrics_ui.label_cpu_power = create_stat(cpu_stats_row, "W");
+    perf_metrics_ui.label_cpu_clock = create_stat(cpu_stats_row, "MHz");
 
     /**
      * GPU card
@@ -397,8 +428,9 @@ static void performance_metrics_on_state_entry(void* o) {
     // Dynamic GPU usage percentage bar (store in static struct for future updates)
     perf_metrics_ui.bar_gpu_usage = create_bar(gpu_card);
 
-    perf_metrics_ui.label_gpu_temp = lv_label_create(gpu_card);
-    lv_label_set_text(perf_metrics_ui.label_gpu_temp, "GPU Temp: N/A");
+    // Stats line with a single stat: SPACE_BETWEEN with one child just puts it on the left
+    lv_obj_t* gpu_stats_row = create_layout_row(gpu_card);
+    perf_metrics_ui.label_gpu_temp = create_stat(gpu_stats_row, "°C");
 
     /**
      * RAM card
@@ -438,35 +470,35 @@ static void perf_metrics_update_labels(void) {
     char network_up_text[METRIC_MAX_LENGTH];
 
     if(ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_clock_mhz != BLE_NO_DATA) {
-        snprintf(cpu_clock_text, sizeof(cpu_clock_text), "CPU Clock: %u MHz", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_clock_mhz);
+        snprintf(cpu_clock_text, sizeof(cpu_clock_text), "%u", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_clock_mhz);
         lv_label_set_text(perf_metrics_ui.label_cpu_clock, cpu_clock_text); 
     }
     else {
-        lv_label_set_text(perf_metrics_ui.label_cpu_clock, "CPU Clock: N/A");
+        lv_label_set_text(perf_metrics_ui.label_cpu_clock, "N/A");
     }
 
     if(ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_power_watts != BLE_NO_DATA) {
-        snprintf(cpu_power_text, sizeof(cpu_power_text), "CPU Power: %u W", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_power_watts);
+        snprintf(cpu_power_text, sizeof(cpu_power_text), "%u", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_power_watts);
         lv_label_set_text(perf_metrics_ui.label_cpu_power, cpu_power_text);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.label_cpu_power, "CPU Power: N/A");
+        lv_label_set_text(perf_metrics_ui.label_cpu_power, "N/A");
     }
 
     if(ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_temp_celsius != BLE_NO_DATA) {
-        snprintf(cpu_temp_text, sizeof(cpu_temp_text), "CPU Temp: %u°C", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_temp_celsius);
+        snprintf(cpu_temp_text, sizeof(cpu_temp_text), "%u", ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_temp_celsius);
         lv_label_set_text(perf_metrics_ui.label_cpu_temp, cpu_temp_text);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.label_cpu_temp, "CPU Temp: N/A");
+        lv_label_set_text(perf_metrics_ui.label_cpu_temp, "N/A");
     }
 
     if(ble_cpu_gpu_scalar_metrics_characteristic_data.gpu_temp_celsius != BLE_NO_DATA) {
-        snprintf(gpu_temp_text, sizeof(gpu_temp_text), "GPU Temp: %u°C", ble_cpu_gpu_scalar_metrics_characteristic_data.gpu_temp_celsius);
+        snprintf(gpu_temp_text, sizeof(gpu_temp_text), "%u", ble_cpu_gpu_scalar_metrics_characteristic_data.gpu_temp_celsius);
         lv_label_set_text(perf_metrics_ui.label_gpu_temp, gpu_temp_text);
     }
     else {
-        lv_label_set_text(perf_metrics_ui.label_gpu_temp, "GPU Temp: N/A");
+        lv_label_set_text(perf_metrics_ui.label_gpu_temp, "N/A");
     }
 
     if(ble_network_scalar_metrics_characteristic_data.network_down_kbytes != BLE_NO_DATA) {
