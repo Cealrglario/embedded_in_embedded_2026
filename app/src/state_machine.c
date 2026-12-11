@@ -43,6 +43,10 @@ void lv_change_menu_cb(lv_event_t* event);
 // LVGL style "template"
 static lv_style_t style_card;
 static lv_style_t style_bar_fill;
+static lv_style_t style_bar_track;
+static lv_style_t style_value;
+static lv_style_t style_title;
+static lv_style_t style_unit;
 static void ui_styles_init(void);
 
 /**
@@ -167,7 +171,24 @@ static void ui_styles_init(void) {
 
     // Fill colour of every percentage bar (applied to the bar's INDICATOR part, not its track)
     lv_style_init(&style_bar_fill);
-    lv_style_set_bg_color(&style_bar_fill, lv_color_hex(PURPLE));
+    lv_style_set_bg_color(&style_bar_fill, lv_color_hex(DARK_BLUE));
+
+    // Bg colour of percentage bags
+    lv_style_init(&style_bar_track);
+    lv_style_set_bg_color(&style_bar_track, lv_color_hex(0x0));
+
+    // Styles for the metrics
+    lv_style_init(&style_title);
+    lv_style_set_text_font(&style_title, &lv_font_montserrat_24); 
+    lv_style_set_text_color(&style_title, lv_color_hex(0xFFFFFF));
+
+    lv_style_init(&style_value);
+    lv_style_set_text_font(&style_value, &lv_font_montserrat_14); 
+    lv_style_set_text_color(&style_value, lv_color_hex(0xE6E6E6));
+
+    lv_style_init(&style_unit);
+    lv_style_set_text_font(&style_unit, &lv_font_montserrat_12); 
+    lv_style_set_text_color(&style_unit, lv_color_hex(0x9A9DA3));
 
     initialized = true;
 }
@@ -320,12 +341,14 @@ static void performance_metrics_on_state_entry(void* o) {
 
     perf_metrics_ui.cpu_usage_title = lv_label_create(cpu_card);
     lv_label_set_text(perf_metrics_ui.cpu_usage_title, "CPU Usage: N/A");
+    lv_obj_add_style(perf_metrics_ui.cpu_usage_title, &style_title, 0);
 
     // Dynamic CPU usage percentage bar (store in static struct for future updates)
     perf_metrics_ui.bar_cpu_usage = lv_bar_create(cpu_card);
     lv_obj_set_size(perf_metrics_ui.bar_cpu_usage, lv_pct(100), 20);
     lv_bar_set_range(perf_metrics_ui.bar_cpu_usage, 0, 100);
     lv_obj_add_style(perf_metrics_ui.bar_cpu_usage, &style_bar_fill, LV_PART_INDICATOR);
+    lv_obj_add_style(perf_metrics_ui.bar_cpu_usage, &style_bar_track, LV_PART_MAIN);
 
     perf_metrics_ui.label_cpu_temp = lv_label_create(cpu_card);
     lv_label_set_text(perf_metrics_ui.label_cpu_temp, "CPU Temp: N/A");
@@ -350,6 +373,7 @@ static void performance_metrics_on_state_entry(void* o) {
     lv_obj_set_size(perf_metrics_ui.bar_gpu_usage, lv_pct(100), 20);
     lv_bar_set_range(perf_metrics_ui.bar_gpu_usage, 0, 100);
     lv_obj_add_style(perf_metrics_ui.bar_gpu_usage, &style_bar_fill, LV_PART_INDICATOR);
+    lv_obj_add_style(perf_metrics_ui.bar_gpu_usage, &style_bar_track, LV_PART_MAIN);
 
     perf_metrics_ui.label_gpu_temp = lv_label_create(gpu_card);
     lv_label_set_text(perf_metrics_ui.label_gpu_temp, "GPU Temp: N/A");
@@ -368,6 +392,7 @@ static void performance_metrics_on_state_entry(void* o) {
     lv_obj_set_size(perf_metrics_ui.bar_ram_usage, lv_pct(100), 20);
     lv_bar_set_range(perf_metrics_ui.bar_ram_usage, 0, 100);
     lv_obj_add_style(perf_metrics_ui.bar_ram_usage, &style_bar_fill, LV_PART_INDICATOR);
+    lv_obj_add_style(perf_metrics_ui.bar_ram_usage, &style_bar_track, LV_PART_MAIN);
 
     /**
      * Network card
