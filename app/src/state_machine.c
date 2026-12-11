@@ -179,11 +179,11 @@ static void ui_styles_init(void) {
 
     // Styles for the metrics
     lv_style_init(&style_title);
-    lv_style_set_text_font(&style_title, &lv_font_montserrat_24); 
+    lv_style_set_text_font(&style_title, &lv_font_montserrat_14); 
     lv_style_set_text_color(&style_title, lv_color_hex(0xFFFFFF));
 
     lv_style_init(&style_value);
-    lv_style_set_text_font(&style_value, &lv_font_montserrat_14); 
+    lv_style_set_text_font(&style_value, &lv_font_montserrat_24); 
     lv_style_set_text_color(&style_value, lv_color_hex(0xE6E6E6));
 
     lv_style_init(&style_unit);
@@ -304,6 +304,15 @@ static lv_obj_t* create_card(lv_obj_t* parent) {
     return card;
 }
 
+static lv_obj_t* create_bar(lv_obj_t* parent) {
+    lv_obj_t* bar = lv_bar_create(parent);
+    lv_obj_set_size(bar, lv_pct(100), 20);
+    lv_bar_set_range(bar, 0, 100);
+    lv_obj_add_style(bar, &style_bar_fill, LV_PART_INDICATOR);
+    lv_obj_add_style(bar, &style_bar_track, LV_PART_MAIN);
+    return bar;
+}
+
 static void performance_metrics_on_state_entry(void* o) {
     // Clear any existing screen contents to display the new menu
     lv_obj_clean(screen);
@@ -344,11 +353,7 @@ static void performance_metrics_on_state_entry(void* o) {
     lv_obj_add_style(perf_metrics_ui.cpu_usage_title, &style_title, 0);
 
     // Dynamic CPU usage percentage bar (store in static struct for future updates)
-    perf_metrics_ui.bar_cpu_usage = lv_bar_create(cpu_card);
-    lv_obj_set_size(perf_metrics_ui.bar_cpu_usage, lv_pct(100), 20);
-    lv_bar_set_range(perf_metrics_ui.bar_cpu_usage, 0, 100);
-    lv_obj_add_style(perf_metrics_ui.bar_cpu_usage, &style_bar_fill, LV_PART_INDICATOR);
-    lv_obj_add_style(perf_metrics_ui.bar_cpu_usage, &style_bar_track, LV_PART_MAIN);
+    perf_metrics_ui.bar_cpu_usage = create_bar(cpu_card);
 
     perf_metrics_ui.label_cpu_temp = lv_label_create(cpu_card);
     lv_label_set_text(perf_metrics_ui.label_cpu_temp, "CPU Temp: N/A");
@@ -369,11 +374,7 @@ static void performance_metrics_on_state_entry(void* o) {
     lv_label_set_text(perf_metrics_ui.gpu_usage_title, "GPU Usage: N/A");
 
     // Dynamic GPU usage percentage bar (store in static struct for future updates)
-    perf_metrics_ui.bar_gpu_usage = lv_bar_create(gpu_card);
-    lv_obj_set_size(perf_metrics_ui.bar_gpu_usage, lv_pct(100), 20);
-    lv_bar_set_range(perf_metrics_ui.bar_gpu_usage, 0, 100);
-    lv_obj_add_style(perf_metrics_ui.bar_gpu_usage, &style_bar_fill, LV_PART_INDICATOR);
-    lv_obj_add_style(perf_metrics_ui.bar_gpu_usage, &style_bar_track, LV_PART_MAIN);
+    perf_metrics_ui.bar_gpu_usage = create_bar(gpu_card);
 
     perf_metrics_ui.label_gpu_temp = lv_label_create(gpu_card);
     lv_label_set_text(perf_metrics_ui.label_gpu_temp, "GPU Temp: N/A");
@@ -388,11 +389,7 @@ static void performance_metrics_on_state_entry(void* o) {
     lv_label_set_text(perf_metrics_ui.ram_usage_title, "RAM Usage: N/A");
 
     // Dynamic RAM usage percentage bar (store in static struct for future updates)
-    perf_metrics_ui.bar_ram_usage = lv_bar_create(ram_card);
-    lv_obj_set_size(perf_metrics_ui.bar_ram_usage, lv_pct(100), 20);
-    lv_bar_set_range(perf_metrics_ui.bar_ram_usage, 0, 100);
-    lv_obj_add_style(perf_metrics_ui.bar_ram_usage, &style_bar_fill, LV_PART_INDICATOR);
-    lv_obj_add_style(perf_metrics_ui.bar_ram_usage, &style_bar_track, LV_PART_MAIN);
+    perf_metrics_ui.bar_ram_usage = create_bar(ram_card);
 
     /**
      * Network card
