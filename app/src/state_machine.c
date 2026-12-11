@@ -167,7 +167,7 @@ static void ui_styles_init(void) {
 
     // Fill colour of every percentage bar (applied to the bar's INDICATOR part, not its track)
     lv_style_init(&style_bar_fill);
-    lv_style_set_bg_color(&style_bar_fill, lv_color_hex(DARK_BLUE));
+    lv_style_set_bg_color(&style_bar_fill, lv_color_hex(PURPLE));
 
     initialized = true;
 }
