@@ -18,12 +18,14 @@ static enum smf_state_result main_menu_on_state_run(void* o);
 static void performance_metrics_on_state_entry(void* o);
 static enum smf_state_result performance_metrics_on_state_run(void* o);
 static void perf_metrics_update_labels(void);
+
 static lv_obj_t* create_card(lv_obj_t* parent);
 static lv_obj_t* create_bar(lv_obj_t* parent);
 static lv_obj_t* create_header_row(lv_obj_t* parent, const char* title);
 static lv_obj_t* create_layout_row(lv_obj_t* parent);
 static lv_obj_t* create_stat(lv_obj_t* parent, const char* unit);
 static lv_obj_t* create_captioned_stat(lv_obj_t* parent, const char* caption, const char* unit, lv_flex_align_t side);
+static lv_obj_t* create_detail_card(lv_obj_t* parent, const char* caption);
 
 // Computer details page
 static void computer_details_on_state_entry(void* o);
@@ -53,6 +55,7 @@ static lv_style_t style_value;
 static lv_style_t style_title;
 static lv_style_t style_unit;
 static lv_style_t style_caption;
+static lv_style_t style_detail;
 static void ui_styles_init(void);
 
 /**
@@ -204,6 +207,11 @@ static void ui_styles_init(void) {
     lv_style_init(&style_caption);
     lv_style_set_text_font(&style_caption, &lv_font_montserrat_14);
     lv_style_set_text_color(&style_caption, lv_color_hex(0x9A9DA3));
+
+    // For details on the computer details page
+    lv_style_init(&style_detail);
+    lv_style_set_text_font(&style_detail, &lv_font_montserrat_14); 
+    lv_style_set_text_color(&style_detail, lv_color_hex(0xE6E6E6));
 
     initialized = true;
 }
@@ -608,6 +616,23 @@ static enum smf_state_result performance_metrics_on_state_run(void* o) {
     return SMF_EVENT_HANDLED;
 }
 
+static lv_obj_t* create_detail_card(lv_obj_t* parent, const char* caption) {
+    lv_obj_t* detail_card = create_card(parent);
+    lv_obj_set_style_pad_row(detail_card, 4, 0);
+
+    lv_obj_t* caption_label = lv_label_create(detail_card);
+    lv_obj_add_style(caption_label, &style_caption, 0);
+    lv_label_set_text(caption_label, caption);
+    lv_obj_set_size(caption_label, lv_pct(100), LV_SIZE_CONTENT);
+
+    lv_obj_t* value_label = lv_label_create(detail_card);
+    lv_obj_add_style(value_label, &style_detail, 0);
+    lv_label_set_text(value_label, "N/A");
+    lv_obj_set_size(value_label, lv_pct(100), LV_SIZE_CONTENT);
+    
+    return value_label;
+}
+
 /**
  * Computer details states
  */
@@ -642,15 +667,15 @@ static void computer_details_on_state_entry(void* o) {
     lv_obj_set_style_text_align(computer_details_ui.label_system_details, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(computer_details_ui.label_system_details, "System: N/A");
 
-    computer_details_ui.label_cpu_details = lv_label_create(details_container);
-    lv_obj_set_width(computer_details_ui.label_cpu_details, lv_pct(100));
-    lv_obj_set_style_text_align(computer_details_ui.label_cpu_details, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text(computer_details_ui.label_cpu_details, "CPU: N/A");
+    computer_details_ui.label_cpu_details = create_detail_card(details_container, "CPU");
+    // lv_obj_set_width(computer_details_ui.label_cpu_details, lv_pct(100));
+    // lv_obj_set_style_text_align(computer_details_ui.label_cpu_details, LV_TEXT_ALIGN_CENTER, 0);
+    // lv_label_set_text(computer_details_ui.label_cpu_details, "CPU: N/A");
 
-    computer_details_ui.label_gpu_details = lv_label_create(details_container);
-    lv_obj_set_width(computer_details_ui.label_gpu_details, lv_pct(100));
-    lv_obj_set_style_text_align(computer_details_ui.label_gpu_details, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text(computer_details_ui.label_gpu_details, "GPU: N/A");
+    computer_details_ui.label_gpu_details = create_detail_card(details_container, "GPU");
+    // lv_obj_set_width(computer_details_ui.label_gpu_details, lv_pct(100));
+    // lv_obj_set_style_text_align(computer_details_ui.label_gpu_details, LV_TEXT_ALIGN_CENTER, 0);
+    // lv_label_set_text(computer_details_ui.label_gpu_details, "GPU: N/A");
 
     // Show whatever details we already have instead of waiting for the next BLE write
     computer_details_update_labels();
@@ -671,19 +696,19 @@ static void computer_details_update_labels(void) {
     }
 
     if (*ble_cpu_details) {
-        snprintf(cpu_details_text, sizeof(cpu_details_text), "CPU: %s", ble_cpu_details);
+        snprintf(cpu_details_text, sizeof(cpu_details_text), "%s", ble_cpu_details);
         lv_label_set_text(computer_details_ui.label_cpu_details, cpu_details_text);
     }
     else {
-        lv_label_set_text(computer_details_ui.label_cpu_details, "CPU: N/A");
+        lv_label_set_text(computer_details_ui.label_cpu_details, "N/A");
     }
 
     if (*ble_gpu_details) {
-        snprintf(gpu_details_text, sizeof(gpu_details_text), "GPU: %s", ble_gpu_details);
+        snprintf(gpu_details_text, sizeof(gpu_details_text), "%s", ble_gpu_details);
         lv_label_set_text(computer_details_ui.label_gpu_details, gpu_details_text);
     }
     else {
-        lv_label_set_text(computer_details_ui.label_gpu_details, "GPU: N/A");
+        lv_label_set_text(computer_details_ui.label_gpu_details, "N/A");
     }
 }
 
