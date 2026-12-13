@@ -12,6 +12,7 @@ import ctypes
 from ctypes import wintypes
 import platform
 import cpuinfo
+import subprocess
 
 TARGET_DEVICE_NAME = "EiE 6248 Hardware Monitor" # Match the Zephyr config
 
@@ -350,7 +351,16 @@ def get_computer_details():
     else:
         gpu_details = hw["gpu_name"]
 
-    return system_details, cpu_details, gpu_details
+    try:
+        ram_speed = int(subprocess.run(
+        ["powershell", "-NoProfile", "-Command",
+        "(Get-CimInstance Win32_PhysicalMemory).ConfiguredClockSpeed"],
+        capture_output=True, text=True, timeout=10).stdout.split()[0])
+    except Exception as e:
+        print(f"Couldn't retrieve RAM speed: {e}")
+        ram_speed = BLE_NO_DATA
+
+    return system_details, cpu_details, gpu_details, ram_speed
      
 '''
 Data Serialization (The "struct" module)
@@ -364,7 +374,7 @@ def pack_metrics_to_bytes(metric_type, data_array):
     # NOTE: the '*' operator before the data_array parameter deconstructs a tuple into individual elements, which is required for struct.pack() to work
     # unless the data_array parameter is a string (which it will be for details) and in that case we don't need to deconstruct it
     if metric_type == "scalar":
-        return struct.pack("<IIII", *data_array) # 4 integers = 16 bytes
+        return struct.pack("<IIIII", *data_array) # 5 integers = 20 bytes
     if metric_type == "network":
         return struct.pack("<II", *data_array)   # 2 integers = 8 bytes
     if metric_type == "percent":
@@ -390,7 +400,7 @@ async def run_ble_client():
             # Step 2: Establish Connection
             async with bleak.BleakClient(device) as client:
                 print("Connected!")
-                system_details, cpu_details, gpu_details = get_computer_details()
+                system_details, cpu_details, gpu_details, ram_speed = get_computer_details()
 
                 # Pack details
                 system_details_bytes = pack_metrics_to_bytes("details", system_details)
@@ -406,7 +416,9 @@ async def run_ble_client():
                     # Gather metrics
                     hw = read_hwinfo_shared_memory() # Read HWiNFO once, so CPU and GPU values come from the same moment
                     
-                    scalar_data = get_scalar_metrics(hw)
+                    scalar_data = get_scalar_metrics(hw) 
+                    scalar_data += (ram_speed,)
+
                     network_data = get_network_metrics()
                     percent_data = get_usage_metrics(hw)
                     
