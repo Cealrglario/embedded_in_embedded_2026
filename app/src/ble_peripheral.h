@@ -26,7 +26,8 @@ typedef struct {
     uint32_t cpu_clock_mhz; // LSB (start write) -> data retrieved using HWinfo
     uint32_t cpu_power_watts; // -> data retrieved using HWinfo
     uint32_t cpu_temp_celsius; // -> data retrieved using HWinfo
-    uint32_t gpu_temp_celsius; // MSB (end write)
+    uint32_t gpu_temp_celsius; 
+    uint32_t ram_speed; // MSB (end write)
 } cpu_gpu_scalar_metrics_t;
 
 typedef struct {

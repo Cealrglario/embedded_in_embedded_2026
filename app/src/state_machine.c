@@ -25,12 +25,12 @@ static lv_obj_t* create_header_row(lv_obj_t* parent, const char* title);
 static lv_obj_t* create_layout_row(lv_obj_t* parent);
 static lv_obj_t* create_stat(lv_obj_t* parent, const char* unit);
 static lv_obj_t* create_captioned_stat(lv_obj_t* parent, const char* caption, const char* unit, lv_flex_align_t side);
-static lv_obj_t* create_detail_card(lv_obj_t* parent, const char* caption);
 
 // Computer details page
 static void computer_details_on_state_entry(void* o);
 static enum smf_state_result computer_details_on_state_run(void* o);
 static void computer_details_update_labels(void);
+static lv_obj_t* create_detail_card(lv_obj_t* parent, const char* caption);
 
 // Initializing advertising page
 static void init_advertising_on_state_entry(void* o);
@@ -138,6 +138,7 @@ typedef struct {
     lv_obj_t* label_system_details;
     lv_obj_t* label_cpu_details;
     lv_obj_t* label_gpu_details;
+    lv_obj_t* label_ram_speed;
 } computer_details_ui_t;
 
 
@@ -657,14 +658,9 @@ static void computer_details_on_state_entry(void* o) {
     lv_obj_t* details_container = lv_obj_create(screen);
     lv_obj_remove_style_all(details_container);
     lv_obj_set_size(details_container, lv_pct(100), lv_pct(100));
-    lv_obj_set_flex_flow(details_container, LV_FLEX_FLOW_COLUMN); // Display objects neatly side-by-side with flex
+    lv_obj_set_flex_flow(details_container, LV_FLEX_FLOW_COLUMN); // Stack the PC name and cards top-to-bottom
     lv_obj_set_style_pad_row(details_container, 12, 0);
     lv_obj_set_style_pad_all(details_container, 12, 0);
-
-    // computer_details_ui.label_system_details = lv_label_create(details_container);
-    // lv_obj_set_width(computer_details_ui.label_system_details, lv_pct(100));
-    // lv_obj_set_style_text_align(computer_details_ui.label_system_details, LV_TEXT_ALIGN_CENTER, 0);
-    // lv_label_set_text(computer_details_ui.label_system_details, "System: N/A");
 
     // Invisible column that keeps the caption and PC name close together
     lv_obj_t* hero = lv_obj_create(details_container);
@@ -678,46 +674,53 @@ static void computer_details_on_state_entry(void* o) {
     lv_label_set_text(system_caption, "System");
 
     lv_obj_t* system_details = lv_label_create(hero);
+    lv_obj_set_size(system_details, lv_pct(100), LV_SIZE_CONTENT);
     lv_obj_add_style(system_details, &style_value, 0);
-    lv_label_set_text(system_details, "System");
+    lv_label_set_text(system_details, "N/A");
     computer_details_ui.label_system_details = system_details;
 
     computer_details_ui.label_cpu_details = create_detail_card(details_container, "CPU");
 
     computer_details_ui.label_gpu_details = create_detail_card(details_container, "GPU");
 
+    computer_details_ui.label_ram_speed = create_detail_card(details_container, "RAM Speed");
+
     // Show whatever details we already have instead of waiting for the next BLE write
     computer_details_update_labels();
 }
 
-// Fills every Computer Details label from the latest stored BLE strings (shows N/A where a string is empty)
+// Fills every Computer Details label from the latest stored BLE data (shows N/A where there is none)
 static void computer_details_update_labels(void) {
-    char system_details_text[METRIC_MAX_LENGTH];
-    char cpu_details_text[METRIC_MAX_LENGTH];
-    char gpu_details_text[METRIC_MAX_LENGTH];
-
     if (*ble_system_details) {
-        snprintf(system_details_text, sizeof(system_details_text), "%s", ble_system_details);
-        lv_label_set_text(computer_details_ui.label_system_details, system_details_text);
+        lv_label_set_text(computer_details_ui.label_system_details, ble_system_details);
     }
     else {
         lv_label_set_text(computer_details_ui.label_system_details, "N/A");
     }
 
     if (*ble_cpu_details) {
-        snprintf(cpu_details_text, sizeof(cpu_details_text), "%s", ble_cpu_details);
-        lv_label_set_text(computer_details_ui.label_cpu_details, cpu_details_text);
+        lv_label_set_text(computer_details_ui.label_cpu_details, ble_cpu_details);
     }
     else {
         lv_label_set_text(computer_details_ui.label_cpu_details, "N/A");
     }
 
     if (*ble_gpu_details) {
-        snprintf(gpu_details_text, sizeof(gpu_details_text), "%s", ble_gpu_details);
-        lv_label_set_text(computer_details_ui.label_gpu_details, gpu_details_text);
+        lv_label_set_text(computer_details_ui.label_gpu_details, ble_gpu_details);
     }
     else {
         lv_label_set_text(computer_details_ui.label_gpu_details, "N/A");
+    }
+
+    // RAM speed arrives as a number, so turn it into text (with its unit) before giving it to the label
+    char ram_speed_text[METRIC_MAX_LENGTH];
+
+    if (ble_cpu_gpu_scalar_metrics_characteristic_data.ram_speed != BLE_NO_DATA) {
+        snprintf(ram_speed_text, sizeof(ram_speed_text), "%u MT/s", ble_cpu_gpu_scalar_metrics_characteristic_data.ram_speed);
+        lv_label_set_text(computer_details_ui.label_ram_speed, ram_speed_text);
+    }
+    else {
+        lv_label_set_text(computer_details_ui.label_ram_speed, "N/A");
     }
 }
 
@@ -826,6 +829,7 @@ static void reset_on_state_entry(void* o) {
     ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_power_watts = BLE_NO_DATA;
     ble_cpu_gpu_scalar_metrics_characteristic_data.cpu_temp_celsius = BLE_NO_DATA;
     ble_cpu_gpu_scalar_metrics_characteristic_data.gpu_temp_celsius = BLE_NO_DATA;
+    ble_cpu_gpu_scalar_metrics_characteristic_data.ram_speed = BLE_NO_DATA;
 
     ble_network_scalar_metrics_characteristic_data.network_down_kbytes = BLE_NO_DATA;
     ble_network_scalar_metrics_characteristic_data.network_up_kbytes = BLE_NO_DATA;
