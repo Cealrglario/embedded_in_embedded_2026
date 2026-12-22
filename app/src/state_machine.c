@@ -54,6 +54,8 @@ void lv_change_menu_cb(lv_event_t* event);
 static void lv_play_pause_cb(lv_event_t* event);
 static void lv_next_cb(lv_event_t* event);
 static void lv_back_cb(lv_event_t* event);
+static void lv_vol_up_cb(lv_event_t* event);
+static void lv_vol_down_cb(lv_event_t* event);
 
 // LVGL style "template"
 static lv_style_t style_card;
@@ -266,6 +268,20 @@ static void lv_next_cb(lv_event_t* event) {
 
 static void lv_back_cb(lv_event_t* event) {
     int ret = ble_send_media_command(3); 
+    if (ret) {
+        printk("Failed to send media command: %d\n", ret);
+    }
+}
+
+static void lv_vol_up_cb(lv_event_t* event) {
+    int ret = ble_send_media_command(4); // sending '4' means volume up
+    if (ret) {
+        printk("Failed to send media command: %d\n", ret);
+    }
+}
+
+static void lv_vol_down_cb(lv_event_t* event) {
+    int ret = ble_send_media_command(5); // sending '5' means volume down
     if (ret) {
         printk("Failed to send media command: %d\n", ret);
     }
@@ -822,6 +838,12 @@ static void media_controls_on_state_entry(void* o) {
     create_media_button(media_container, "Play/Pause", lv_play_pause_cb);
     create_media_button(media_container, "Next", lv_next_cb);
     create_media_button(media_container, "Previous", lv_back_cb);
+
+    // Volume buttons share one row (five stacked buttons would barely fit on the screen)
+    lv_obj_t* volume_row = create_layout_row(media_container);
+    lv_obj_set_flex_align(volume_row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    create_media_button(volume_row, "Vol -", lv_vol_down_cb);
+    create_media_button(volume_row, "Vol +", lv_vol_up_cb);
 }
 
 static enum smf_state_result media_controls_on_state_run(void* o) {
