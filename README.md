@@ -40,7 +40,7 @@ The script has to be running for both.
 ### 1. Set up the workspace
 
 ```powershell
-west init -m https://github.com/Cealrglario/embedded_in_embedded_2026 --mr main sidecar-workspace
+west init -m https://github.com/Cealrglario/windows_pc_sidecar --mr main sidecar-workspace
 ```
 
 ```powershell
