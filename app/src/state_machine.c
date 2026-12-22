@@ -26,7 +26,6 @@ static void computer_details_on_state_entry(void* o);
 static enum smf_state_result computer_details_on_state_run(void* o);
 static void computer_details_update_labels(void);
 
-// Media controls page
 static void media_controls_on_state_entry(void* o);
 static enum smf_state_result media_controls_on_state_run(void* o);
 
@@ -162,69 +161,49 @@ static void main_menu_on_state_entry(void* o) {
     // Clear any existing screen contents to display the new menu
     lv_obj_clean(screen);
 
-    // We would initialize objects to display onto the LVGL screen here
-    // for (uint8_t i = 0; i < HOME_SCREEN_BUTTONS; i++) {
-    //     lv_obj_t* ui_btn = lv_button_create(screen); // Add a button to the screen
+    lv_obj_t* column = lv_obj_create(screen);
+    lv_obj_remove_style_all(column); // need to do this for dark bg
+    lv_obj_set_size(column, lv_pct(100), lv_pct(100));
+    lv_obj_set_style_pad_all(column, 10, 0);
+    lv_obj_set_style_pad_row(column, 8, 0);
+    lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
 
-    //     // Place the buttons in the center of the screen
-    //     lv_obj_align(ui_btn, LV_ALIGN_CENTER, 0, VERTICAL_SPACING_MULTIPLIER * (i % 2 ? 1 : -1));
+    lv_obj_t* header_row = create_layout_row(column);
 
-    //     // Add text to the button
-    //     lv_obj_t* button_label = lv_label_create(ui_btn); 
-    //     char label_text[BUTTON_TEXT_MAX_LENGTH];
-    //     snprintf(label_text, BUTTON_TEXT_MAX_LENGTH, i % 2 ? "Performance Metrics" : "Computer Details");
-    //     lv_label_set_text(button_label, label_text);
-    //     lv_obj_align(button_label, LV_ALIGN_CENTER, 0, 0);
-    // }
+    lv_obj_t* title_label = lv_label_create(header_row);
+    lv_label_set_text(title_label, "Sidecar");
+    lv_obj_add_style(title_label, &style_value, 0);
 
-    lv_obj_t* button_container = lv_obj_create(screen);
-    lv_obj_remove_style_all(button_container); // need to do this for dark bg
-    lv_obj_set_size(button_container, lv_pct(100), lv_pct(100));
-    lv_obj_set_flex_flow(button_container, LV_FLEX_FLOW_COLUMN); // Display objects neatly top-to-bottom with flex
-    lv_obj_set_flex_align(button_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
-        LV_FLEX_ALIGN_CENTER);
+    lv_obj_t* bluetooth_label = lv_label_create(header_row);
+    lv_label_set_text(bluetooth_label, LV_SYMBOL_BLUETOOTH);
+    lv_obj_set_style_text_color(bluetooth_label, lv_color_hex(ACCENT_BLUE), 0);
 
-    // We want the buttons to be directly in the center of the screen
-    lv_obj_set_align(button_container, LV_ALIGN_CENTER);
-    
     // Create the Performance Metrics navigation button and associate the state
-    lv_obj_t* perf_metrics_button = lv_button_create(button_container);
-    lv_obj_t* perf_metrics_text = lv_label_create(perf_metrics_button); // add the button text
-    lv_label_set_text(perf_metrics_text, "Performance Metrics");
-    lv_obj_set_style_bg_color(perf_metrics_button, lv_color_hex(DARK_BLUE), 0);
-    lv_obj_set_style_text_font(perf_metrics_button, &lv_font_montserrat_24, 0);
-    
+    lv_obj_t* perf_metrics_card = create_menu_card(column, LV_SYMBOL_CHARGE, "Performance Metrics", "CPU, GPU, RAM, network");
+
     // Data to send to the menu change callback when the button is clicked
-    lv_obj_t* perf_state = lv_data_obj_create_alloc_assign(perf_metrics_button, &perf_metrics_state, sizeof(perf_metrics_state));
+    lv_obj_t* perf_state = lv_data_obj_create_alloc_assign(perf_metrics_card, &perf_metrics_state, sizeof(perf_metrics_state));
+    lv_obj_add_flag(perf_state, LV_OBJ_FLAG_HIDDEN); // hidden objects take no space in the card's row
 
     // When the Performance Metrics button is clicked, we want to transition to that state/menu
-    lv_obj_add_event_cb(perf_metrics_button, lv_change_menu_cb, LV_EVENT_CLICKED, perf_state);
+    lv_obj_add_event_cb(perf_metrics_card, lv_change_menu_cb, LV_EVENT_CLICKED, perf_state);
 
     // Create the Computer Details button and associate the state
-    lv_obj_t* computer_details_button = lv_button_create(button_container);
-    lv_obj_t* computer_details_text = lv_label_create(computer_details_button); // add the button text
-    lv_label_set_text(computer_details_text, "Computer Details");
-    lv_obj_set_style_bg_color(computer_details_button, lv_color_hex(DARK_BLUE), 0);
-    lv_obj_set_style_text_font(computer_details_button, &lv_font_montserrat_24, 0);
+    lv_obj_t* computer_details_card = create_menu_card(column, LV_SYMBOL_LIST, "Computer Details", "System and hardware");
 
     // Data to send to the menu change callback when the button is clicked
-    lv_obj_t* details_state = lv_data_obj_create_alloc_assign(computer_details_button, &computer_details_state, sizeof(computer_details_state));
+    lv_obj_t* details_state = lv_data_obj_create_alloc_assign(computer_details_card, &computer_details_state, sizeof(computer_details_state));
+    lv_obj_add_flag(details_state, LV_OBJ_FLAG_HIDDEN);
 
     // When the Computer Details button is clicked, we want to transition to that state/menu
-    lv_obj_add_event_cb(computer_details_button, lv_change_menu_cb, LV_EVENT_CLICKED, details_state);
+    lv_obj_add_event_cb(computer_details_card, lv_change_menu_cb, LV_EVENT_CLICKED, details_state);
 
-    // Create the Media Controls button and associate the state
-    lv_obj_t* media_controls_button = lv_button_create(button_container);
-    lv_obj_t* media_controls_text = lv_label_create(media_controls_button); // add the button text
-    lv_label_set_text(media_controls_text, "Media Controls");
-    lv_obj_set_style_bg_color(media_controls_button, lv_color_hex(DARK_BLUE), 0);
-    lv_obj_set_style_text_font(media_controls_button, &lv_font_montserrat_24, 0);
+    lv_obj_t* media_controls_card = create_menu_card(column, LV_SYMBOL_AUDIO, "Media Controls", "Playback and volume");
 
-    // Data to send to the menu change callback when the button is clicked
-    lv_obj_t* media_state = lv_data_obj_create_alloc_assign(media_controls_button, &media_controls_state, sizeof(media_controls_state));
+    lv_obj_t* media_state = lv_data_obj_create_alloc_assign(media_controls_card, &media_controls_state, sizeof(media_controls_state));
+    lv_obj_add_flag(media_state, LV_OBJ_FLAG_HIDDEN);
 
-    // When the Media Controls button is clicked, we want to transition to that state/menu
-    lv_obj_add_event_cb(media_controls_button, lv_change_menu_cb, LV_EVENT_CLICKED, media_state);
+    lv_obj_add_event_cb(media_controls_card, lv_change_menu_cb, LV_EVENT_CLICKED, media_state);
 }
 
 static enum smf_state_result main_menu_on_state_run(void* o) {
@@ -239,7 +218,7 @@ static enum smf_state_result main_menu_on_state_run(void* o) {
         smf_set_state(SMF_CTX(&ui_state_object), &ui_states[COMPUTER_DETAILS]);
     }
     else if (next_state == MEDIA_CONTROLS) {
-        next_state = -1; // Clear the next state flag since we're now handling the transition
+        next_state = -1;
         smf_set_state(SMF_CTX(&ui_state_object), &ui_states[MEDIA_CONTROLS]);
     }
 
@@ -565,15 +544,9 @@ static enum smf_state_result computer_details_on_state_run(void* o) {
     return SMF_EVENT_HANDLED;
 }
 
-/**
- * Media controls states
- */
-
 static void media_controls_on_state_entry(void* o) {
-    // Clear any existing screen contents to display the new menu
     lv_obj_clean(screen);
 
-    // Full-screen column that holds the cards, centered top-to-bottom
     lv_obj_t* column = lv_obj_create(screen);
     lv_obj_remove_style_all(column);
     lv_obj_set_size(column, lv_pct(100), lv_pct(100));
@@ -582,23 +555,14 @@ static void media_controls_on_state_entry(void* o) {
     lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(column, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    /**
-     * Playback card
-     */
-
     lv_obj_t* playback_row = create_media_card(column, "Playback");
 
     create_media_button(playback_row, LV_SYMBOL_PREV, 56, 56, lv_back_cb);
 
-    // Play/Pause is the main control, so it is bigger and uses the accent colour
     lv_obj_t* play_pause_button = create_media_button(playback_row, LV_SYMBOL_PLAY LV_SYMBOL_PAUSE, 68, 68, lv_play_pause_cb);
     lv_obj_set_style_bg_color(play_pause_button, lv_color_hex(DARK_BLUE), 0);
 
     create_media_button(playback_row, LV_SYMBOL_NEXT, 56, 56, lv_next_cb);
-
-    /**
-     * Volume card
-     */
 
     lv_obj_t* volume_row = create_media_card(column, "Volume");
 
@@ -610,7 +574,6 @@ static enum smf_state_result media_controls_on_state_run(void* o) {
     lv_timer_handler();
 
     if (gpio_pin_get_dt(&button)) {
-        // Go back to the main menu
         smf_set_state(SMF_CTX(&ui_state_object), &ui_states[MAIN_MENU]);
     }
 

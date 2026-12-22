@@ -1,20 +1,8 @@
-/**
- * @file ui_callbacks.c
- */
-
 #include "ui_callbacks.h"
 #include "state_machine.h"
 
-/**
- * Local variables
- */
-
 // The state that state_machine.c should transition to next
 extern enum ui_state_machine_states next_state;
-
-/**
- * Callback definitions
- */
 
 // Definition of button press menu transition callback
 void lv_change_menu_cb(lv_event_t* event) {

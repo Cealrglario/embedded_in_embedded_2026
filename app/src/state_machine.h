@@ -51,6 +51,7 @@ int state_machine_run();
 #define METRIC_MAX_LENGTH 64
 #define ADVERTISING_RETRY_MS 1000 // Time to wait before trying to start advertising again after a failure
 #define DARK_BLUE 0x233e9e
+#define ACCENT_BLUE 0x6C8CFF // lighter blue, readable on the grey cards
 #define PURPLE 0xfc45ff
 #define MEDIA_BUTTON_GREY 0x3D414A
 

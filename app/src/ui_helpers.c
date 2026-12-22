@@ -1,12 +1,4 @@
-/**
- * @file ui_helpers.c
- */
-
 #include "ui_helpers.h"
-
-/**
- * Local variables
- */
 
 // LVGL style "template"
 static lv_style_t style_card;
@@ -17,10 +9,6 @@ static lv_style_t style_title;
 static lv_style_t style_unit;
 lv_style_t style_caption;
 static lv_style_t style_detail;
-
-/**
- * Style setup
- */
 
 void ui_styles_init(void) {
     static bool initialized = false; // needs to survive between calls, static
@@ -72,10 +60,6 @@ void ui_styles_init(void) {
 
     initialized = true;
 }
-
-/**
- * UI element creation
- */
 
 // Creates an empty card that is as wide as its parent and as tall as its contents.
 // Any styling added here applies to every card.
@@ -167,6 +151,45 @@ lv_obj_t* create_captioned_stat(lv_obj_t* parent, const char* caption, const cha
     return create_stat(stack, unit);
 }
 
+// Creates a tappable menu card: icon on the left, name over description in the middle, arrow on the right.
+// Attach an event callback to the returned card to make it do something.
+lv_obj_t* create_menu_card(lv_obj_t* parent, const char* icon, const char* name, const char* description) {
+    lv_obj_t* menu_card = create_card(parent);
+    lv_obj_set_flex_flow(menu_card, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(menu_card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(menu_card, 12, 0);
+    lv_obj_set_style_bg_color(menu_card, lv_color_hex(MEDIA_BUTTON_GREY), LV_STATE_PRESSED);
+
+    lv_obj_t* icon_label = lv_label_create(menu_card);
+    lv_label_set_text(icon_label, icon);
+    lv_obj_add_style(icon_label, &style_value, 0);
+    lv_obj_set_style_text_color(icon_label, lv_color_hex(ACCENT_BLUE), 0);
+    lv_obj_set_width(icon_label, 28); // icons differ in width, a fixed width keeps the names lined up
+    lv_obj_set_style_text_align(icon_label, LV_TEXT_ALIGN_CENTER, 0);
+
+    lv_obj_t* text_column = lv_obj_create(menu_card);
+    lv_obj_remove_style_all(text_column);
+    lv_obj_set_height(text_column, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(text_column, 1);
+    lv_obj_set_flex_flow(text_column, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(text_column, 2, 0);
+    lv_obj_remove_flag(text_column, LV_OBJ_FLAG_CLICKABLE); // let taps through to the card
+
+    lv_obj_t* name_label = lv_label_create(text_column);
+    lv_label_set_text(name_label, name);
+    lv_obj_add_style(name_label, &style_title, 0);
+
+    lv_obj_t* description_label = lv_label_create(text_column);
+    lv_label_set_text(description_label, description);
+    lv_obj_add_style(description_label, &style_caption, 0);
+
+    lv_obj_t* arrow_label = lv_label_create(menu_card);
+    lv_label_set_text(arrow_label, LV_SYMBOL_RIGHT);
+    lv_obj_add_style(arrow_label, &style_caption, 0);
+
+    return menu_card;
+}
+
 lv_obj_t* create_detail_card(lv_obj_t* parent, const char* caption) {
     lv_obj_t* detail_card = create_card(parent);
     lv_obj_set_style_pad_row(detail_card, 4, 0);
@@ -207,7 +230,7 @@ lv_obj_t* create_media_button(lv_obj_t* parent, const char* symbol, int32_t widt
     lv_obj_set_size(media_button, width, height);
     lv_obj_set_style_radius(media_button, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(media_button, lv_color_hex(MEDIA_BUTTON_GREY), 0);
-    lv_obj_set_style_shadow_width(media_button, 0, 0); // flat, like the cards
+    lv_obj_set_style_shadow_width(media_button, 0, 0);
     lv_obj_add_event_cb(media_button, callback, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t* icon_label = lv_label_create(media_button);

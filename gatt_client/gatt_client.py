@@ -388,15 +388,15 @@ def pack_metrics_to_bytes(metric_type, data_array):
 '''
 Asynchronous BLE Main Loop
 '''
-user32 = ctypes.WinDLL("user32") # Windows library that can simulate key presses
+user32 = ctypes.WinDLL("user32")
 
 # Command number from the board -> Windows media key code
 MEDIA_KEYS = {
-    1: 0xB3, # Play/Pause
-    2: 0xB0, # Next track
-    3: 0xB1, # Previous track
-    4: 0xAF, # Volume up
-    5: 0xAE, # Volume down
+    1: 0xB3, # play/pause 
+    2: 0xB0, # next track
+    3: 0xB1, # previous track
+    4: 0xAF, # volume up
+    5: 0xAE, # volume down
 }
 
 def on_media_command(sender, data):
