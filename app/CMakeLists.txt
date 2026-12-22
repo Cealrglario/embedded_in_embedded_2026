@@ -13,4 +13,6 @@ zephyr_include_directories(src)
 
 target_sources(app PRIVATE src/main.c)
 target_sources(app PRIVATE src/state_machine.c)
+target_sources(app PRIVATE src/ui_callbacks.c)
+target_sources(app PRIVATE src/ui_helpers.c)
 target_sources(app PRIVATE src/ble_peripheral.c)

@@ -20,6 +20,20 @@
 #include "ble_peripheral.h"
 
 /**
+ * Typedefs
+ */
+
+enum ui_state_machine_states {
+    MAIN_MENU,
+    PERFORMANCE_METRICS,
+    COMPUTER_DETAILS,
+    MEDIA_CONTROLS,
+    WAITING_FOR_CONNECTION,
+    INIT_ADVERTISING,
+    RESET
+};
+
+/**
  * Function prototypes
  * 
  * (Declare any functions here that will be used in main.c)
