@@ -46,6 +46,7 @@ static enum smf_state_result reset_on_state_run(void* o);
 
 // Button press menu transition callback
 void lv_change_menu_cb(lv_event_t* event);
+static void lv_play_pause_cb(lv_event_t* event);
 
 // LVGL style "template"
 static lv_style_t style_card;
@@ -239,6 +240,13 @@ void lv_change_menu_cb(lv_event_t* event) {
     next_state = transition_state_data;
 }
 
+static void lv_play_pause_cb(lv_event_t* event) {
+    int ret = ble_send_media_command(1); // sending '1' means play/pause
+    if (ret) {
+        printk("Failed to send media command: %d\n", ret);
+    }
+}
+
 /**
  * Main menu states
  */
@@ -297,6 +305,14 @@ static void main_menu_on_state_entry(void* o) {
 
     // When the Computer Details button is clicked, we want to transition to that state/menu
     lv_obj_add_event_cb(computer_details_button, lv_change_menu_cb, LV_EVENT_CLICKED, details_state);
+
+    // add WIP play/pause button
+    lv_obj_t* play_pause_button = lv_button_create(button_container);
+    lv_obj_t* play_pause_text = lv_label_create(play_pause_button);
+    lv_label_set_text(play_pause_text, "Play/Pause");
+    lv_obj_set_style_bg_color(play_pause_button, lv_color_hex(DARK_BLUE), 0);
+    lv_obj_set_style_text_font(play_pause_button, &lv_font_montserrat_24, 0);
+    lv_obj_add_event_cb(play_pause_button, lv_play_pause_cb, LV_EVENT_CLICKED, NULL);
 }
 
 static enum smf_state_result main_menu_on_state_run(void* o) {

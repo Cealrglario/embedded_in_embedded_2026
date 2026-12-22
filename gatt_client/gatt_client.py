@@ -27,6 +27,7 @@ CHAR_UUID_PERCENT = "01928374-1234-5678-1234-56789abcdef3"
 CHAR_UUID_SYSTEM_DETAILS = "01928374-1234-5678-1234-56789abcdef4"
 CHAR_UUID_CPU_DETAILS = "01928374-1234-5678-1234-56789abcdef5"
 CHAR_UUID_GPU_DETAILS = "01928374-1234-5678-1234-56789abcdef6"
+CHAR_UUID_MEDIA = "01928374-1234-5678-1234-56789abcdef7"
 
 # Define the shared memory name to obtain motherboard sensor data from HWiNFO64
 shm_name = "Global\\HWiNFO_SENS_SM2"
@@ -387,6 +388,9 @@ def pack_metrics_to_bytes(metric_type, data_array):
 '''
 Asynchronous BLE Main Loop
 '''
+def on_media_command(sender, data):
+    print(f"Media command received: {data[0]}")
+
 async def run_ble_client():
     while True: # We want the script to run indefinitely, even between errors, to keep trying to find devices
         try:
@@ -400,6 +404,10 @@ async def run_ble_client():
             # Step 2: Establish Connection
             async with bleak.BleakClient(device) as client:
                 print("Connected!")
+                
+                await client.start_notify(CHAR_UUID_MEDIA, on_media_command)
+                print("Listening for media commands.")
+
                 system_details, cpu_details, gpu_details, ram_speed = get_computer_details()
 
                 # Pack details
