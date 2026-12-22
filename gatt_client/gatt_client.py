@@ -393,6 +393,10 @@ user32 = ctypes.WinDLL("user32") # Windows library that can simulate key presses
 # Command number from the board -> Windows media key code
 MEDIA_KEYS = {
     1: 0xB3, # Play/Pause
+    2: 0xB0, # Next track
+    3: 0xB1, # Previous track
+    4: 0xAF, # Volume up
+    5: 0xAE, # Volume down
 }
 
 def on_media_command(sender, data):
