@@ -35,7 +35,8 @@ static lv_obj_t* create_detail_card(lv_obj_t* parent, const char* caption);
 // Media controls page
 static void media_controls_on_state_entry(void* o);
 static enum smf_state_result media_controls_on_state_run(void* o);
-static lv_obj_t* create_media_button(lv_obj_t* parent, const char* text, lv_event_cb_t callback);
+static lv_obj_t* create_media_card(lv_obj_t* parent, const char* caption);
+static lv_obj_t* create_media_button(lv_obj_t* parent, const char* symbol, int32_t width, int32_t height, lv_event_cb_t callback);
 
 // Initializing advertising page
 static void init_advertising_on_state_entry(void* o);
@@ -809,15 +810,36 @@ static enum smf_state_result computer_details_on_state_run(void* o) {
  * Media controls states
  */
 
-// Creates one blue media button with a text label. callback runs when the button is tapped.
-static lv_obj_t* create_media_button(lv_obj_t* parent, const char* text, lv_event_cb_t callback) {
+// Creates a card with a small grey caption and, under it, an evenly spaced row for buttons.
+// The row is returned, since that is where the buttons go.
+static lv_obj_t* create_media_card(lv_obj_t* parent, const char* caption) {
+    lv_obj_t* media_card = create_card(parent);
+    lv_obj_set_style_pad_row(media_card, 8, 0);
+
+    lv_obj_t* caption_label = lv_label_create(media_card);
+    lv_label_set_text(caption_label, caption);
+    lv_obj_add_style(caption_label, &style_caption, 0);
+
+    lv_obj_t* button_row = create_layout_row(media_card);
+    lv_obj_set_flex_align(button_row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    return button_row;
+}
+
+// Creates one rounded media button with an icon in its center. callback runs when the button is tapped.
+// Equal width and height gives a circle, a larger width gives a pill shape.
+static lv_obj_t* create_media_button(lv_obj_t* parent, const char* symbol, int32_t width, int32_t height, lv_event_cb_t callback) {
     lv_obj_t* media_button = lv_button_create(parent);
-    lv_obj_set_style_bg_color(media_button, lv_color_hex(DARK_BLUE), 0);
-    lv_obj_set_style_text_font(media_button, &lv_font_montserrat_24, 0);
+    lv_obj_set_size(media_button, width, height);
+    lv_obj_set_style_radius(media_button, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(media_button, lv_color_hex(MEDIA_BUTTON_GREY), 0);
+    lv_obj_set_style_shadow_width(media_button, 0, 0); // flat, like the cards
     lv_obj_add_event_cb(media_button, callback, LV_EVENT_CLICKED, NULL);
 
-    lv_obj_t* button_label = lv_label_create(media_button);
-    lv_label_set_text(button_label, text);
+    lv_obj_t* icon_label = lv_label_create(media_button);
+    lv_label_set_text(icon_label, symbol);
+    lv_obj_add_style(icon_label, &style_value, 0);
+    lv_obj_center(icon_label);
 
     return media_button;
 }
@@ -826,24 +848,37 @@ static void media_controls_on_state_entry(void* o) {
     // Clear any existing screen contents to display the new menu
     lv_obj_clean(screen);
 
-    // Full-screen container that centers the media buttons top-to-bottom
-    lv_obj_t* media_container = lv_obj_create(screen);
-    lv_obj_remove_style_all(media_container);
-    lv_obj_set_size(media_container, lv_pct(100), lv_pct(100));
-    lv_obj_set_flex_flow(media_container, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(media_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
-        LV_FLEX_ALIGN_CENTER);
+    // Full-screen column that holds the cards, centered top-to-bottom
+    lv_obj_t* column = lv_obj_create(screen);
+    lv_obj_remove_style_all(column);
+    lv_obj_set_size(column, lv_pct(100), lv_pct(100));
+    lv_obj_set_style_pad_all(column, 12, 0);
+    lv_obj_set_style_pad_row(column, 12, 0);
+    lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(column, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    // Add new media buttons here
-    create_media_button(media_container, "Play/Pause", lv_play_pause_cb);
-    create_media_button(media_container, "Next", lv_next_cb);
-    create_media_button(media_container, "Previous", lv_back_cb);
+    /**
+     * Playback card
+     */
 
-    // Volume buttons share one row (five stacked buttons would barely fit on the screen)
-    lv_obj_t* volume_row = create_layout_row(media_container);
-    lv_obj_set_flex_align(volume_row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    create_media_button(volume_row, "Vol -", lv_vol_down_cb);
-    create_media_button(volume_row, "Vol +", lv_vol_up_cb);
+    lv_obj_t* playback_row = create_media_card(column, "Playback");
+
+    create_media_button(playback_row, LV_SYMBOL_PREV, 56, 56, lv_back_cb);
+
+    // Play/Pause is the main control, so it is bigger and uses the accent colour
+    lv_obj_t* play_pause_button = create_media_button(playback_row, LV_SYMBOL_PLAY LV_SYMBOL_PAUSE, 68, 68, lv_play_pause_cb);
+    lv_obj_set_style_bg_color(play_pause_button, lv_color_hex(DARK_BLUE), 0);
+
+    create_media_button(playback_row, LV_SYMBOL_NEXT, 56, 56, lv_next_cb);
+
+    /**
+     * Volume card
+     */
+
+    lv_obj_t* volume_row = create_media_card(column, "Volume");
+
+    create_media_button(volume_row, LV_SYMBOL_MINUS, 120, 44, lv_vol_down_cb);
+    create_media_button(volume_row, LV_SYMBOL_PLUS, 120, 44, lv_vol_up_cb);
 }
 
 static enum smf_state_result media_controls_on_state_run(void* o) {

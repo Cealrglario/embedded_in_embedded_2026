@@ -38,5 +38,6 @@ int state_machine_run();
 #define ADVERTISING_RETRY_MS 1000 // Time to wait before trying to start advertising again after a failure
 #define DARK_BLUE 0x233e9e
 #define PURPLE 0xfc45ff
+#define MEDIA_BUTTON_GREY 0x3D414A
 
 #endif  
