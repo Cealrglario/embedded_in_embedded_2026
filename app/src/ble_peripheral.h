@@ -75,4 +75,7 @@ extern char ble_gpu_details[BLE_CUSTOM_CHARACTERISTIC_MAX_DATA_LENGTH + 1];
 #define BLE_MEDIA_COMMAND_CHARACTERISTIC \
     BT_UUID_128_ENCODE(0x01928374, 0x1234, 0x5678, 0x1234, 0x56789abcdef7)
 
+// Sends one command number to the subscribed PC
+int ble_send_media_command(uint8_t command);
+
 #endif

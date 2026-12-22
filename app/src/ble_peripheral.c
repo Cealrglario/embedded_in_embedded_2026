@@ -408,3 +408,11 @@ static void ble_recycled_cb(void) {
     atomic_set(&restart_advertising, true);    
     printk("[BLE] Connection object recycled\n");
 }
+
+int ble_send_media_command(uint8_t command) {
+    const struct bt_gatt_attr* attr = bt_gatt_find_by_uuid(ble_hardware_monitor_service.attrs,
+    ble_hardware_monitor_service.attr_count, &ble_media_command_characteristic_uuid.uuid);
+
+    // send to "NULL" -> all subscribed to the characteristic
+    return bt_gatt_notify(NULL, attr, &command, sizeof(command));
+}

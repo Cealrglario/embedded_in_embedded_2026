@@ -27,6 +27,7 @@ CHAR_UUID_PERCENT = "01928374-1234-5678-1234-56789abcdef3"
 CHAR_UUID_SYSTEM_DETAILS = "01928374-1234-5678-1234-56789abcdef4"
 CHAR_UUID_CPU_DETAILS = "01928374-1234-5678-1234-56789abcdef5"
 CHAR_UUID_GPU_DETAILS = "01928374-1234-5678-1234-56789abcdef6"
+CHAR_UUID_MEDIA = "01928374-1234-5678-1234-56789abcdef7"
 
 # Define the shared memory name to obtain motherboard sensor data from HWiNFO64
 shm_name = "Global\\HWiNFO_SENS_SM2"
@@ -387,6 +388,30 @@ def pack_metrics_to_bytes(metric_type, data_array):
 '''
 Asynchronous BLE Main Loop
 '''
+user32 = ctypes.WinDLL("user32")
+
+# Command number from the board -> Windows media key code
+MEDIA_KEYS = {
+    1: 0xB3, # play/pause 
+    2: 0xB0, # next track
+    3: 0xB1, # previous track
+    4: 0xAF, # volume up
+    5: 0xAE, # volume down
+}
+
+def on_media_command(sender, data):
+    command = data[0]
+    print(f"Media command received: {command}")
+
+    key = MEDIA_KEYS.get(command)
+
+    if key is not None:
+        # simulate PRESSING the key
+        user32.keybd_event(key, 0, 1, 0)
+
+        # simulate RELEASING the key
+        user32.keybd_event(key, 0, 3, 0)
+
 async def run_ble_client():
     while True: # We want the script to run indefinitely, even between errors, to keep trying to find devices
         try:
@@ -400,6 +425,10 @@ async def run_ble_client():
             # Step 2: Establish Connection
             async with bleak.BleakClient(device) as client:
                 print("Connected!")
+
+                await client.start_notify(CHAR_UUID_MEDIA, on_media_command)
+                print("Listening for media commands.")
+
                 system_details, cpu_details, gpu_details, ram_speed = get_computer_details()
 
                 # Pack details
