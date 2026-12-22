@@ -40,6 +40,9 @@ static const struct bt_uuid_128 ble_cpu_details_characteristic_uuid =
 static const struct bt_uuid_128 ble_gpu_details_characteristic_uuid =
     BT_UUID_INIT_128(BLE_GPU_DETAILS_CHARACTERISTIC);
 
+static const struct bt_uuid_128 ble_media_command_characteristic_uuid =
+    BT_UUID_INIT_128(BLE_MEDIA_COMMAND_CHARACTERISTIC);
+
 // Data actively advertised for GATT clients to see
 const struct bt_data ble_advertising_data[] = {
     BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
@@ -173,6 +176,17 @@ BT_GATT_SERVICE_DEFINE(
         ble_gpu_details_write_cb, // Callback for when this characteristic is written to
         &ble_gpu_details // Address where we want data stored for this characteristic
         ),
+
+    // FOR MEDIA COMMANDS (board -> PC)
+    BT_GATT_CHARACTERISTIC(
+        &ble_media_command_characteristic_uuid.uuid,
+        BT_GATT_CHRC_NOTIFY, 
+        BT_GATT_PERM_NONE,   
+        NULL, NULL, NULL   
+        ),
+
+    // add the media commands PC "subscribe" switch; this applies to the characteristic directly above
+    BT_GATT_CCC(NULL, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE), 
     // End of service definition
 );
 
