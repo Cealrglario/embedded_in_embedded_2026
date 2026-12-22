@@ -32,6 +32,11 @@ static enum smf_state_result computer_details_on_state_run(void* o);
 static void computer_details_update_labels(void);
 static lv_obj_t* create_detail_card(lv_obj_t* parent, const char* caption);
 
+// Media controls page
+static void media_controls_on_state_entry(void* o);
+static enum smf_state_result media_controls_on_state_run(void* o);
+static lv_obj_t* create_media_button(lv_obj_t* parent, const char* text, lv_event_cb_t callback);
+
 // Initializing advertising page
 static void init_advertising_on_state_entry(void* o);
 static enum smf_state_result init_advertising_on_state_run(void* o);
@@ -67,6 +72,7 @@ enum ui_state_machine_states {
     MAIN_MENU,
     PERFORMANCE_METRICS,
     COMPUTER_DETAILS,
+    MEDIA_CONTROLS,
     WAITING_FOR_CONNECTION,
     INIT_ADVERTISING,
     RESET
@@ -152,6 +158,7 @@ static const struct smf_state ui_states[] = {
     [MAIN_MENU] = SMF_CREATE_STATE(main_menu_on_state_entry, main_menu_on_state_run, NULL, NULL, NULL),
     [PERFORMANCE_METRICS] = SMF_CREATE_STATE(performance_metrics_on_state_entry, performance_metrics_on_state_run, NULL, NULL, NULL),
     [COMPUTER_DETAILS] = SMF_CREATE_STATE(computer_details_on_state_entry, computer_details_on_state_run, NULL, NULL, NULL),
+    [MEDIA_CONTROLS] = SMF_CREATE_STATE(media_controls_on_state_entry, media_controls_on_state_run, NULL, NULL, NULL),
     [WAITING_FOR_CONNECTION] = SMF_CREATE_STATE(waiting_for_connection_on_state_entry, waiting_for_connection_on_state_run, NULL, NULL, NULL),
     [INIT_ADVERTISING] = SMF_CREATE_STATE(init_advertising_on_state_entry, init_advertising_on_state_run, NULL, NULL, NULL),
     [RESET] = SMF_CREATE_STATE(reset_on_state_entry, reset_on_state_run, NULL, NULL, NULL)
@@ -163,6 +170,7 @@ static enum ui_state_machine_states next_state = -1; // -1 indicates no state ch
 // Objects that hold the enum value of states that can be transitioned to for button callback pointers
 static enum ui_state_machine_states perf_metrics_state = PERFORMANCE_METRICS;
 static enum ui_state_machine_states computer_details_state = COMPUTER_DETAILS;
+static enum ui_state_machine_states media_controls_state = MEDIA_CONTROLS;
 
 // When we last tried to start advertising. Starts one retry period in the past so the first attempt happens immediately.
 static uint32_t last_advertising_attempt_ms = (uint32_t)-ADVERTISING_RETRY_MS;
@@ -306,13 +314,18 @@ static void main_menu_on_state_entry(void* o) {
     // When the Computer Details button is clicked, we want to transition to that state/menu
     lv_obj_add_event_cb(computer_details_button, lv_change_menu_cb, LV_EVENT_CLICKED, details_state);
 
-    // add WIP play/pause button
-    lv_obj_t* play_pause_button = lv_button_create(button_container);
-    lv_obj_t* play_pause_text = lv_label_create(play_pause_button);
-    lv_label_set_text(play_pause_text, "Play/Pause");
-    lv_obj_set_style_bg_color(play_pause_button, lv_color_hex(DARK_BLUE), 0);
-    lv_obj_set_style_text_font(play_pause_button, &lv_font_montserrat_24, 0);
-    lv_obj_add_event_cb(play_pause_button, lv_play_pause_cb, LV_EVENT_CLICKED, NULL);
+    // Create the Media Controls button and associate the state
+    lv_obj_t* media_controls_button = lv_button_create(button_container);
+    lv_obj_t* media_controls_text = lv_label_create(media_controls_button); // add the button text
+    lv_label_set_text(media_controls_text, "Media Controls");
+    lv_obj_set_style_bg_color(media_controls_button, lv_color_hex(DARK_BLUE), 0);
+    lv_obj_set_style_text_font(media_controls_button, &lv_font_montserrat_24, 0);
+
+    // Data to send to the menu change callback when the button is clicked
+    lv_obj_t* media_state = lv_data_obj_create_alloc_assign(media_controls_button, &media_controls_state, sizeof(media_controls_state));
+
+    // When the Media Controls button is clicked, we want to transition to that state/menu
+    lv_obj_add_event_cb(media_controls_button, lv_change_menu_cb, LV_EVENT_CLICKED, media_state);
 }
 
 static enum smf_state_result main_menu_on_state_run(void* o) {
@@ -325,6 +338,10 @@ static enum smf_state_result main_menu_on_state_run(void* o) {
     else if (next_state == COMPUTER_DETAILS) {
         next_state = -1; // Clear the next state flag since we're now handling the transition
         smf_set_state(SMF_CTX(&ui_state_object), &ui_states[COMPUTER_DETAILS]);
+    }
+    else if (next_state == MEDIA_CONTROLS) {
+        next_state = -1; // Clear the next state flag since we're now handling the transition
+        smf_set_state(SMF_CTX(&ui_state_object), &ui_states[MEDIA_CONTROLS]);
     }
 
     return SMF_EVENT_HANDLED;
@@ -751,6 +768,50 @@ static enum smf_state_result computer_details_on_state_run(void* o) {
         new_data = false; // acknowledge that we are processing data
 
         computer_details_update_labels();
+    }
+
+    return SMF_EVENT_HANDLED;
+}
+
+/**
+ * Media controls states
+ */
+
+// Creates one blue media button with a text label. callback runs when the button is tapped.
+static lv_obj_t* create_media_button(lv_obj_t* parent, const char* text, lv_event_cb_t callback) {
+    lv_obj_t* media_button = lv_button_create(parent);
+    lv_obj_set_style_bg_color(media_button, lv_color_hex(DARK_BLUE), 0);
+    lv_obj_set_style_text_font(media_button, &lv_font_montserrat_24, 0);
+    lv_obj_add_event_cb(media_button, callback, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t* button_label = lv_label_create(media_button);
+    lv_label_set_text(button_label, text);
+
+    return media_button;
+}
+
+static void media_controls_on_state_entry(void* o) {
+    // Clear any existing screen contents to display the new menu
+    lv_obj_clean(screen);
+
+    // Full-screen container that centers the media buttons top-to-bottom
+    lv_obj_t* media_container = lv_obj_create(screen);
+    lv_obj_remove_style_all(media_container);
+    lv_obj_set_size(media_container, lv_pct(100), lv_pct(100));
+    lv_obj_set_flex_flow(media_container, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(media_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
+        LV_FLEX_ALIGN_CENTER);
+
+    // Add new media buttons here
+    create_media_button(media_container, "Play/Pause", lv_play_pause_cb);
+}
+
+static enum smf_state_result media_controls_on_state_run(void* o) {
+    lv_timer_handler();
+
+    if (gpio_pin_get_dt(&button)) {
+        // Go back to the main menu
+        smf_set_state(SMF_CTX(&ui_state_object), &ui_states[MAIN_MENU]);
     }
 
     return SMF_EVENT_HANDLED;
