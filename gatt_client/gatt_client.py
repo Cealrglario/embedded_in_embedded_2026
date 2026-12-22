@@ -388,8 +388,25 @@ def pack_metrics_to_bytes(metric_type, data_array):
 '''
 Asynchronous BLE Main Loop
 '''
+user32 = ctypes.WinDLL("user32") # Windows library that can simulate key presses
+
+# Command number from the board -> Windows media key code
+MEDIA_KEYS = {
+    1: 0xB3, # Play/Pause
+}
+
 def on_media_command(sender, data):
-    print(f"Media command received: {data[0]}")
+    command = data[0]
+    print(f"Media command received: {command}")
+
+    key = MEDIA_KEYS.get(command)
+
+    if key is not None:
+        # simulate PRESSING the key
+        user32.keybd_event(key, 0, 1, 0)
+
+        # simulate RELEASING the key
+        user32.keybd_event(key, 0, 3, 0)
 
 async def run_ble_client():
     while True: # We want the script to run indefinitely, even between errors, to keep trying to find devices
@@ -404,7 +421,7 @@ async def run_ble_client():
             # Step 2: Establish Connection
             async with bleak.BleakClient(device) as client:
                 print("Connected!")
-                
+
                 await client.start_notify(CHAR_UUID_MEDIA, on_media_command)
                 print("Listening for media commands.")
 
