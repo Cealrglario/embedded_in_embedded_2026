@@ -52,6 +52,8 @@ static enum smf_state_result reset_on_state_run(void* o);
 // Button press menu transition callback
 void lv_change_menu_cb(lv_event_t* event);
 static void lv_play_pause_cb(lv_event_t* event);
+static void lv_next_cb(lv_event_t* event);
+static void lv_back_cb(lv_event_t* event);
 
 // LVGL style "template"
 static lv_style_t style_card;
@@ -250,6 +252,20 @@ void lv_change_menu_cb(lv_event_t* event) {
 
 static void lv_play_pause_cb(lv_event_t* event) {
     int ret = ble_send_media_command(1); // sending '1' means play/pause
+    if (ret) {
+        printk("Failed to send media command: %d\n", ret);
+    }
+}
+
+static void lv_next_cb(lv_event_t* event) {
+    int ret = ble_send_media_command(2); 
+    if (ret) {
+        printk("Failed to send media command: %d\n", ret);
+    }
+}
+
+static void lv_back_cb(lv_event_t* event) {
+    int ret = ble_send_media_command(3); 
     if (ret) {
         printk("Failed to send media command: %d\n", ret);
     }
@@ -804,6 +820,8 @@ static void media_controls_on_state_entry(void* o) {
 
     // Add new media buttons here
     create_media_button(media_container, "Play/Pause", lv_play_pause_cb);
+    create_media_button(media_container, "Next", lv_next_cb);
+    create_media_button(media_container, "Previous", lv_back_cb);
 }
 
 static enum smf_state_result media_controls_on_state_run(void* o) {
